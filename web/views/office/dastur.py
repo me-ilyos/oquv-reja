@@ -1,7 +1,7 @@
 """AOH review of submitted O'quv Dastur files: list, accept, decline, open."""
 
 from django.core.exceptions import ValidationError
-from django.http import FileResponse, HttpRequest, HttpResponse
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_POST
 from django.views.generic import ListView
@@ -22,13 +22,13 @@ class DasturTopshirishlarView(OfficeAdminTalabMixin, ListView):
 
     def get_queryset(self) -> list[DasturTopshirish]:
         qs = DasturTopshirish.objects.select_related(
-            "variant__fan__reja", "variant__kafedra", "oqituvchi__foydalanuvchi"
+            "variant__fan__reja",
+            "variant__kafedra",
+            "oqituvchi__foydalanuvchi",
+            "korib_chiqqan",
         )
-        topshirishlar = joriy_topshirishlar(qs)
         holat = self.request.GET.get("holat")
-        if holat:
-            topshirishlar = [t for t in topshirishlar if t.holat == holat]
-        return topshirishlar
+        return joriy_topshirishlar(qs, holat=holat)
 
     def get_context_data(self, **kwargs: object) -> dict[str, object]:
         context = super().get_context_data(**kwargs)
@@ -65,15 +65,29 @@ def _javob(
 @require_POST
 @office_admin_talab
 def dastur_qabul(request: HttpRequest, pk: int) -> HttpResponse:
-    topshirish = get_object_or_404(DasturTopshirish, pk=pk)
-    dastur_qabul_qilish(topshirish, request.user)
-    return _javob(request, topshirish.variant)
+    topshirish = get_object_or_404(
+        DasturTopshirish.objects.select_related(
+            "variant__fan__reja", "variant__kafedra", "oqituvchi__foydalanuvchi"
+        ),
+        pk=pk,
+    )
+    xato = None
+    try:
+        dastur_qabul_qilish(topshirish, request.user)
+    except ValidationError as e:
+        xato = " ".join(e.messages)
+    return _javob(request, topshirish.variant, xato=xato)
 
 
 @require_POST
 @office_admin_talab
 def dastur_rad(request: HttpRequest, pk: int) -> HttpResponse:
-    topshirish = get_object_or_404(DasturTopshirish, pk=pk)
+    topshirish = get_object_or_404(
+        DasturTopshirish.objects.select_related(
+            "variant__fan__reja", "variant__kafedra", "oqituvchi__foydalanuvchi"
+        ),
+        pk=pk,
+    )
     form = DasturRadEtishForm(request.POST)
     xato = None
     if form.is_valid():
@@ -89,12 +103,17 @@ def dastur_rad(request: HttpRequest, pk: int) -> HttpResponse:
 @office_admin_talab
 def dastur_fayl(request: HttpRequest, pk: int) -> HttpResponse:
     topshirish = get_object_or_404(DasturTopshirish, pk=pk)
-    return FileResponse(topshirish.fayl.open("rb"), as_attachment=True)
+    try:
+        return FileResponse(topshirish.fayl.open("rb"), as_attachment=True)
+    except FileNotFoundError as exc:
+        raise Http404("Fayl topilmadi.") from exc
 
 
 @office_admin_talab
 def dastur_tarixi(request: HttpRequest, variant_id: int) -> HttpResponse:
-    variant = get_object_or_404(FanVariant, pk=variant_id)
+    variant = get_object_or_404(
+        FanVariant.objects.select_related("fan__reja", "kafedra"), pk=variant_id
+    )
     return render(
         request, "web/office/dasturlar/_tarix_panel.html", _panel_kontekst(variant)
     )

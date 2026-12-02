@@ -33,6 +33,13 @@ class SoatTuri(models.TextChoices):
 # Lecture is taught once to the whole intake; these three are taught per group.
 PER_GURUH_TURLAR = (SoatTuri.AMALIYOT, SoatTuri.LABORATORIYA, SoatTuri.SEMINAR)
 
+AUDITORIYA_MAYDONLARI: dict[str, str] = {
+    SoatTuri.MARUZA: "maruza_soat",
+    SoatTuri.AMALIYOT: "amaliyot_soat",
+    SoatTuri.LABORATORIYA: "laboratoriya_soat",
+    SoatTuri.SEMINAR: "seminar_soat",
+}
+
 
 class TalimYonalishi(models.Model):
     """Official classifier row: major code -> field of study / knowledge.
@@ -67,7 +74,7 @@ class OquvReja(models.Model):
     talim_sohasi_nomi = models.CharField(max_length=255)
     yonalish_kodi = models.CharField(max_length=20)
     yonalish_nomi = models.CharField(max_length=255, blank=True)
-    boshlanish_yili = models.PositiveSmallIntegerField()
+    boshlanish_yili = models.PositiveSmallIntegerField(db_index=True)
     daraja = models.CharField(max_length=100, blank=True)
     talim_shakli = models.CharField(max_length=100, blank=True)
     davomiylik_yil = models.PositiveSmallIntegerField(default=4)
@@ -86,7 +93,23 @@ class OquvReja(models.Model):
             models.UniqueConstraint(
                 fields=["yonalish_kodi", "boshlanish_yili", "talim_shakli"],
                 name="uniq_reja_kod_yil_shakl",
-            )
+            ),
+            models.CheckConstraint(
+                condition=Q(davomiylik_yil__gte=1),
+                name="chk_reja_davomiylik_min_1",
+            ),
+            models.CheckConstraint(
+                condition=Q(talabalar_soni__isnull=True) | Q(talabalar_soni__gte=1),
+                name="chk_reja_talabalar_min_1",
+            ),
+            models.CheckConstraint(
+                condition=Q(guruhlar_soni__isnull=True) | Q(guruhlar_soni__gte=1),
+                name="chk_reja_guruhlar_min_1",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["yonalish_kodi"]),
+            models.Index(fields=["-boshlanish_yili", "yonalish_nomi"]),
         ]
 
     def __str__(self) -> str:
@@ -111,6 +134,10 @@ class Guruh(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["reja", "raqam"], name="uniq_guruh_raqam"),
             models.UniqueConstraint(fields=["reja", "nomi"], name="uniq_guruh_nomi"),
+            models.CheckConstraint(
+                condition=Q(raqam__gte=1),
+                name="chk_guruh_raqam_min_1",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -156,6 +183,16 @@ class Fan(models.Model):
     @property
     def kredit(self) -> int | None:
         return derived_credits(self.jami_soat)
+
+    @property
+    def effektiv_variant(self) -> "FanVariant | None":
+        if self.tanlangan_variant_id is not None:
+            return self.tanlangan_variant
+        kesh = getattr(self, "_prefetched_objects_cache", {})
+        if "variantlar" in kesh:
+            variantlar = kesh["variantlar"]
+            return min(variantlar, key=lambda v: v.pk) if variantlar else None
+        return self.variantlar.first()
 
     def clean(self) -> None:
         if self.tanlangan_variant and self.tanlangan_variant.fan_id != self.pk:
@@ -229,6 +266,9 @@ class FanSemestr(models.Model):
                 name="chk_semestr_oraliq",
             ),
         ]
+        indexes = [
+            models.Index(fields=["semestr"]),
+        ]
 
     def __str__(self) -> str:
         return f"{self.variant} / {self.semestr}-semestr"
@@ -242,15 +282,10 @@ class FanSemestr(models.Model):
         return self.variant.fan.reja.boshlanish_yili + (self.semestr - 1) // 2
 
     def tur_soat(self, tur: str) -> int:
-        maydonlar = {
-            SoatTuri.MARUZA: self.maruza_soat,
-            SoatTuri.AMALIYOT: self.amaliyot_soat,
-            SoatTuri.LABORATORIYA: self.laboratoriya_soat,
-            SoatTuri.SEMINAR: self.seminar_soat,
-        }
-        if tur not in maydonlar:
+        maydon = AUDITORIYA_MAYDONLARI.get(tur)
+        if maydon is None:
             raise ValueError(f"{tur} soati talabalar sonidan hisoblanadi")
-        return maydonlar[tur]
+        return getattr(self, maydon)
 
 
 class Yuklama(models.Model):
@@ -321,7 +356,11 @@ class Yuklama(models.Model):
                 name="chk_yuklama_shakl",
             ),
         ]
-        indexes = [models.Index(fields=["oqituvchi", "tur"])]
+        indexes = [
+            models.Index(fields=["oqituvchi", "tur"]),
+            models.Index(fields=["oqituvchi", "fan_semestr"]),
+            models.Index(fields=["fan_semestr", "tur"]),
+        ]
 
     def __str__(self) -> str:
         return f"{self.oqituvchi} / {self.fan_semestr} / {self.get_tur_display()}"
@@ -342,13 +381,25 @@ class Yuklama(models.Model):
         self._clean_soat_mavjud()
         if self.guruh_id is not None:
             self._clean_guruh_rejasi()
-        if self.tur == SoatTuri.KURS_ISHI and self.talabalar_soni:
+        if self.tur == SoatTuri.KURS_ISHI:
+            if not self.talabalar_soni or self.talabalar_soni < 1:
+                raise ValidationError(
+                    {"talabalar_soni": "Talabalar soni kamida 1 bo'lishi kerak."}
+                )
             self._clean_kurs_ishi_sigimi()
 
     def _clean_effektiv_variant(self) -> None:
         variant = self.fan_semestr.variant
         if variant.fan.tanlangan_variant_id != variant.pk:
             raise ValidationError({"fan_semestr": "Fan uchun bu variant tanlanmagan."})
+        if (
+            variant.kafedra_id is not None
+            and self.oqituvchi_id is not None
+            and variant.kafedra_id != self.oqituvchi.kafedra_id
+        ):
+            raise ValidationError(
+                {"oqituvchi": "O'qituvchi boshqa kafedraga tegishli."}
+            )
 
     def _clean_soat_mavjud(self) -> None:
         if self.tur == SoatTuri.KURS_ISHI:
@@ -403,7 +454,7 @@ class DasturTopshirish(models.Model):
     """
 
     variant = models.ForeignKey(
-        FanVariant, on_delete=models.CASCADE, related_name="dastur_topshirishlari"
+        FanVariant, on_delete=models.PROTECT, related_name="dastur_topshirishlari"
     )
     urinish_raqami = models.PositiveSmallIntegerField()
     oqituvchi = models.ForeignKey(
@@ -414,6 +465,7 @@ class DasturTopshirish(models.Model):
         max_length=20,
         choices=TopshirishHolati.choices,
         default=TopshirishHolati.KUTILMOQDA,
+        db_index=True,
     )
     izoh = models.TextField(blank=True)
     yuborilgan_vaqt = models.DateTimeField(default=timezone.now)
@@ -429,7 +481,23 @@ class DasturTopshirish(models.Model):
     class Meta:
         verbose_name = "Dastur topshirig'i"
         verbose_name_plural = "Dastur topshiriqlari"
-        ordering = ["-yuborilgan_vaqt"]
+        ordering = ["-yuborilgan_vaqt", "-pk"]
+        indexes = [
+            models.Index(fields=["variant", "-yuborilgan_vaqt", "-id"]),
+            models.Index(fields=["-yuborilgan_vaqt", "-id"]),
+            models.Index(fields=["holat", "-yuborilgan_vaqt"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["variant", "urinish_raqami"],
+                name="uniq_dastur_variant_urinish",
+            ),
+            models.UniqueConstraint(
+                fields=["variant"],
+                condition=Q(holat="KUTILMOQDA"),
+                name="uniq_dastur_kutilmoqda_variant",
+            ),
+        ]
 
     def __str__(self) -> str:
         return (

@@ -53,8 +53,8 @@ class Foydalanuvchi(AbstractBaseUser, PermissionsMixin):
     )
     first_name = models.CharField(max_length=150)
     last_name = models.CharField(max_length=150)
-    rol = models.CharField(max_length=20, choices=Rol.choices)
-    is_active = models.BooleanField(default=True)
+    rol = models.CharField(max_length=20, choices=Rol.choices, db_index=True)
+    is_active = models.BooleanField(default=True, db_index=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
 
@@ -62,6 +62,11 @@ class Foydalanuvchi(AbstractBaseUser, PermissionsMixin):
 
     USERNAME_FIELD = "telefon"
     REQUIRED_FIELDS = ["first_name", "last_name"]
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["rol", "is_active"]),
+        ]
 
     def __str__(self) -> str:
         return f"{self.first_name} {self.last_name}".strip() or self.telefon
@@ -104,6 +109,9 @@ class OqituvchiTuri(models.Model):
     nomi = models.CharField(max_length=100, unique=True)
     min_soat = models.PositiveIntegerField(help_text="Yuklama: minimal soat")
 
+    class Meta:
+        ordering = ["nomi"]
+
     def __str__(self) -> str:
         return self.nomi
 
@@ -134,8 +142,24 @@ class Department(models.Model):
         related_name="boshqarayotgan_kafedra",
     )
 
+    class Meta:
+        ordering = ["nomi"]
+
     def __str__(self) -> str:
         return self.nomi
+
+
+class OqituvchiProfilQuerySet(models.QuerySet):
+    """Department-scoped and pre-joined teacher queries."""
+
+    def kafedrada(self, kafedra: Department | int) -> "OqituvchiProfilQuerySet":
+        return self.filter(kafedra=kafedra)
+
+    def bilan_foydalanuvchi(self) -> "OqituvchiProfilQuerySet":
+        return self.select_related("foydalanuvchi")
+
+    def toliq(self) -> "OqituvchiProfilQuerySet":
+        return self.select_related("foydalanuvchi", "kafedra", "turi")
 
 
 class OqituvchiProfil(models.Model):
@@ -150,6 +174,8 @@ class OqituvchiProfil(models.Model):
     turi = models.ForeignKey(
         OqituvchiTuri, on_delete=models.PROTECT, related_name="oqituvchilar"
     )
+
+    objects = OqituvchiProfilQuerySet.as_manager()
 
     def __str__(self) -> str:
         return str(self.foydalanuvchi)

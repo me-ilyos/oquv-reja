@@ -2,6 +2,7 @@
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 
 from accounts.models import (
     Department,
@@ -17,6 +18,12 @@ from accounts.phone import normalize_phone
 def universitet_olish() -> Universitet | None:
     """The single institution row, or None until an admin creates it."""
     return Universitet.objects.first()
+
+
+def universitet_nomi(bosh: str = "") -> str:
+    """Institution official name, or `bosh` fallback if not set."""
+    universitet = universitet_olish()
+    return universitet.rasmiy_nomi if universitet and universitet.rasmiy_nomi else bosh
 
 
 @transaction.atomic
@@ -52,31 +59,79 @@ def oqituvchi_yangilash(
     turi: OqituvchiTuri,
     yangi_parol: str | None = None,
 ) -> None:
+    if profil.kafedra_id != kafedra.pk and profil.yuklamalar.exists():
+        raise ValidationError(
+            {
+                "kafedra": (
+                    "O'qituvchiga joriy kafedrada yuklama biriktirilgan. "
+                    "Boshqa kafedraga o'tkazishdan oldin yuklamalarni bekor qiling."
+                )
+            }
+        )
+    boshqa_kafedra = getattr(profil, "boshqarayotgan_kafedra", None)
+    if boshqa_kafedra is not None and boshqa_kafedra.pk != kafedra.pk:
+        mudir_tayinlash(boshqa_kafedra, None)
+        profil.foydalanuvchi.refresh_from_db(fields=["rol"])
     foydalanuvchi = profil.foydalanuvchi
     foydalanuvchi.telefon = normalize_phone(telefon)
     foydalanuvchi.first_name = first_name
     foydalanuvchi.last_name = last_name
+    yangilanadigan = ["telefon", "first_name", "last_name"]
     if yangi_parol:
         foydalanuvchi.set_password(yangi_parol)
+        yangilanadigan.append("password")
     foydalanuvchi.full_clean(exclude=["password"])
-    foydalanuvchi.save()
+    foydalanuvchi.save(update_fields=yangilanadigan)
     profil.kafedra = kafedra
     profil.turi = turi
+    profil.full_clean()
     profil.save(update_fields=["kafedra", "turi"])
+
+
+def _qulflangan_kafedralar(
+    kafedra: Department, profil: OqituvchiProfil | None
+) -> dict[int, Department]:
+    shart = Q(pk=kafedra.pk)
+    if profil is not None:
+        shart |= Q(mudir_id=profil.pk)
+    return {
+        k.pk: k
+        for k in Department.objects.select_for_update()
+        .select_related("mudir__foydalanuvchi")
+        .filter(shart)
+        .order_by("pk")
+    }
 
 
 @transaction.atomic
 def mudir_tayinlash(kafedra: Department, profil: OqituvchiProfil | None) -> None:
     """Set (or clear, with profil=None) the department head, syncing roles."""
+    qulflangan = _qulflangan_kafedralar(kafedra, profil)
+    kafedra_qulf = qulflangan[kafedra.pk]
     if profil is not None:
-        if profil.kafedra_id != kafedra.pk:
+        profil = (
+            OqituvchiProfil.objects.select_for_update()
+            .select_related("foydalanuvchi")
+            .get(pk=profil.pk)
+        )
+        if not profil.foydalanuvchi.is_active:
+            raise ValidationError("Faolsizlantirilgan o'qituvchi mudir bo'la olmaydi.")
+        if profil.kafedra_id != kafedra_qulf.pk:
             raise ValidationError("O'qituvchi boshqa kafedraga tegishli.")
-        boshqa = getattr(profil, "boshqarayotgan_kafedra", None)
-        if boshqa is not None and boshqa.pk != kafedra.pk:
+        boshqa = next(
+            (
+                k
+                for k in qulflangan.values()
+                if k.mudir_id == profil.pk and k.pk != kafedra_qulf.pk
+            ),
+            None,
+        )
+        if boshqa is not None:
             raise ValidationError(f"{profil} allaqachon {boshqa} mudiri.")
-    _mudirlikdan_tushirish(kafedra, profil)
+    _mudirlikdan_tushirish(kafedra_qulf, profil)
+    kafedra_qulf.mudir = profil
+    kafedra_qulf.save(update_fields=["mudir"])
     kafedra.mudir = profil
-    kafedra.save(update_fields=["mudir"])
     if profil is not None:
         _rolni_ornatish(profil.foydalanuvchi, Rol.DEPARTMENT_ADMIN)
 
