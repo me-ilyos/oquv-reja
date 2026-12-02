@@ -1,9 +1,12 @@
 """Forms for creating (via Excel upload) and correcting an o'quv reja."""
 
 from django import forms
+from django.core.files.uploadedfile import UploadedFile
 
 from plans.models import OquvReja
-from plans.uploads import YuklashParametrlari
+from plans.uploads import YuklashParametrlari, zip_faylini_tekshir
+
+MAX_REJA_HAJMI = 10 * 1024 * 1024  # 10 MB
 
 
 class RejaImportForm(forms.Form):
@@ -20,6 +23,16 @@ class RejaImportForm(forms.Form):
         help_text="Masalan: DI. Bo'sh qoldirilsa yo'nalish kodi ishlatiladi",
     )
     replace = forms.BooleanField(label="Mavjud rejani almashtirish", required=False)
+
+    def clean_fayl(self) -> UploadedFile:
+        fayl: UploadedFile = self.cleaned_data["fayl"]
+        fayl.name = zip_faylini_tekshir(
+            fayl,
+            kutilgan_kengaytma=".xlsx",
+            max_hajm=MAX_REJA_HAJMI,
+            zarur_fayl="xl/workbook.xml",
+        )
+        return fayl
 
     def parametrlar(self) -> YuklashParametrlari:
         return YuklashParametrlari(

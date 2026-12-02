@@ -5,7 +5,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.views.generic import FormView, TemplateView
 
-from accounts.models import OqituvchiProfil
+from accounts.models import OqituvchiProfil, Rol
 from plans import dashboard, services
 from web.forms.oqituvchi import (
     KafedraOqituvchiTahrirForm,
@@ -54,11 +54,12 @@ class KafedraOqituvchiTahrirView(KafedraMudiriTalabMixin, FormView):
 
     def get_form_kwargs(self) -> dict[str, object]:
         kwargs = super().get_form_kwargs()
-        kwargs["profil"] = get_object_or_404(
-            OqituvchiProfil.objects.select_related("foydalanuvchi"),
-            pk=self.kwargs["pk"],
-            kafedra=self.kafedra,
+        qs = OqituvchiProfil.objects.select_related("foydalanuvchi").filter(
+            kafedra=self.kafedra
         )
+        if self.request.user.rol != Rol.SUPERADMIN:
+            qs = qs.exclude(foydalanuvchi__rol__in=(Rol.OFFICE_ADMIN, Rol.SUPERADMIN))
+        kwargs["profil"] = get_object_or_404(qs, pk=self.kwargs["pk"])
         return kwargs
 
     def form_valid(self, form: KafedraOqituvchiTahrirForm) -> HttpResponse:
