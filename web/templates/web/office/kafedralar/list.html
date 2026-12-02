@@ -16,6 +16,7 @@
       </select>
     </form>
     {% endif %}
+    <a class="btn" href="{% url 'office:oqituvchi_shakl1_zip' %}?yil={{ yil }}">1-shakl ZIP (.zip)</a>
     <a class="btn btn-primary" href="{% url 'office:kafedra_yangi' %}">+ Yangi kafedra</a>
   </div>
 </div>
@@ -80,6 +81,7 @@
           {% endwith %}
         </td>
         <td style="white-space:nowrap;">
+          <a class="btn" href="{% url 'office:kafedra_shakl1_zip' q.kafedra.pk %}?yil={{ yil }}">1-shakl ZIP</a>
           <a class="btn" href="{% url 'office:kafedra_tahrir' q.kafedra.pk %}">Tahrirlash</a>
           <form method="post" action="{% url 'office:kafedra_ochirish' q.kafedra.pk %}" style="display:inline" onsubmit="return confirm('{{ q.kafedra.nomi }} kafedrasini o\'chirasizmi?');">
             {% csrf_token %}

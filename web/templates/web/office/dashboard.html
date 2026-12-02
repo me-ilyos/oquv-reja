@@ -12,6 +12,7 @@
       <option value="{{ y }}" {% if y == yil %}selected{% endif %}>{{ y }}/{{ y|add:1 }} o'quv yili</option>
       {% endfor %}
     </select>
+    <a class="btn" href="{% url 'office:svod_excel' %}?yil={{ yil }}">Svod Excel (.xlsx)</a>
     {% endif %}
   </div>
 </div>

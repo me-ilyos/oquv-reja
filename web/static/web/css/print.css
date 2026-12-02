@@ -12,7 +12,7 @@
   @page { size: A4; margin: 18mm 14mm; }
   body { background: #fff; }
   .app { max-width: none; padding: 0; }
-  .print-toolbar { display: none; }
+  .print-toolbar, .print-hide { display: none; }
   .table-wrap { max-height: none; overflow: visible; border: 0; }
   table { min-width: 0 !important; }
   thead th { position: static; }

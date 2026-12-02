@@ -1,11 +1,13 @@
 from django.urls import path
 
 from web.views.kafedra.dashboard import KafedraDashboardView
-from web.views.kafedra.hisobot import HisobotView
+from web.views.kafedra.hisobot import HisobotExcelView, HisobotView, HisobotZipView
 from web.views.kafedra.oqituvchilar import (
     KafedraOqituvchiListView,
+    KafedraOqituvchiShakl1DocxView,
     KafedraOqituvchiTahrirView,
     KafedraOqituvchiYangiView,
+    KafedraOqituvchiYuklamaView,
 )
 from web.views.kafedra.yuklama import (
     TaqsimotPanelView,
@@ -47,9 +49,21 @@ urlpatterns = [
         name="oqituvchi_yangi",
     ),
     path(
+        "oqituvchilar/<int:pk>/yuklama/",
+        KafedraOqituvchiYuklamaView.as_view(),
+        name="oqituvchi_yuklama",
+    ),
+    path(
+        "oqituvchilar/<int:pk>/shakl1-docx/",
+        KafedraOqituvchiShakl1DocxView.as_view(),
+        name="oqituvchi_shakl1_docx",
+    ),
+    path(
         "oqituvchilar/<int:pk>/tahrir/",
         KafedraOqituvchiTahrirView.as_view(),
         name="oqituvchi_tahrir",
     ),
     path("hisobot/", HisobotView.as_view(), name="hisobot"),
+    path("hisobot/excel/", HisobotExcelView.as_view(), name="hisobot_excel"),
+    path("hisobot/zip/", HisobotZipView.as_view(), name="hisobot_zip"),
 ]

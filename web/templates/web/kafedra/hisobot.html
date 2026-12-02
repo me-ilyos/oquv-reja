@@ -13,6 +13,8 @@
   </form>
   {% endif %}
   <a class="btn" href="{% url 'kafedra:dashboard' %}">← Panel</a>
+  <a class="btn" href="{% url 'kafedra:hisobot_excel' %}?yil={{ yil }}">Excel (.xlsx)</a>
+  <a class="btn" href="{% url 'kafedra:hisobot_zip' %}?yil={{ yil }}">1-shakl ZIP (.zip)</a>
   <button type="button" class="btn btn-primary" onclick="window.print()">Chop etish</button>
 </div>
 

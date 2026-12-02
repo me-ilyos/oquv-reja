@@ -3,7 +3,7 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db.models import ProtectedError
-from django.http import HttpRequest, HttpResponse
+from django.http import FileResponse, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
 from django.views.decorators.http import require_POST
@@ -12,6 +12,7 @@ from django.views.generic import CreateView, TemplateView, UpdateView
 from accounts.models import Department, OqituvchiProfil
 from accounts.services import mudir_tayinlash
 from plans import dashboard
+from plans.shakl1_doc import shakl1_zip_yarat
 from web.forms.kafedra import KafedraForm
 from web.mixins import OfficeAdminTalabMixin, office_admin_talab
 from web.views.office.dashboard import yilni_tanlash
@@ -88,3 +89,18 @@ def kafedra_mudir(request: HttpRequest, pk: int) -> HttpResponse:
     except ValidationError as xato:
         messages.error(request, " ".join(xato.messages))
     return redirect("office:kafedra_list")
+
+
+@office_admin_talab
+def kafedra_shakl1_zip_view(
+    request: HttpRequest, pk: int | None = None
+) -> HttpResponse:
+    _, yil = yilni_tanlash(request.GET.get("yil"))
+    yil = yil or dashboard.joriy_akademik_yil()
+    kafedra = get_object_or_404(Department, pk=pk) if pk is not None else None
+    prefiks = f"kafedra_{pk}_shakl1" if pk is not None else "universitet_1shakl"
+    return FileResponse(
+        shakl1_zip_yarat(yil, kafedra=kafedra),
+        as_attachment=True,
+        filename=f"{prefiks}_{yil}_{yil + 1}.zip",
+    )

@@ -22,6 +22,7 @@
         {% endfor %}
       </select>
     </form>
+    <a class="btn" href="{% url 'office:oqituvchi_excel' %}?yil={{ yil }}{% if kafedra %}&kafedra={{ kafedra.pk }}{% endif %}">Excel (.xlsx)</a>
     <a class="btn btn-primary" href="{% url 'office:oqituvchi_yangi' %}">+ Yangi o'qituvchi</a>
   </div>
 </div>

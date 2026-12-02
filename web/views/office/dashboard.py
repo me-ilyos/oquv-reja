@@ -2,13 +2,13 @@
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.http import HttpRequest, HttpResponse
+from django.http import FileResponse, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 
 from accounts.models import Department
-from plans import dashboard, services
+from plans import dashboard, eksport, services
 from plans.models import Fan, FanVariant
 from web.mixins import OfficeAdminTalabMixin, office_admin_talab
 
@@ -95,3 +95,14 @@ def _qator_javobi(request: HttpRequest, fan: Fan, xato: str | None) -> HttpRespo
     )
     kontekst.update({"satr": satr, "xato": xato})
     return render(request, "web/office/_qator_va_statlar.html", kontekst)
+
+
+@office_admin_talab
+def svod_excel_view(request: HttpRequest) -> HttpResponse:
+    _, yil = yilni_tanlash(request.GET.get("yil"))
+    yil = yil or dashboard.joriy_akademik_yil()
+    return FileResponse(
+        eksport.svod_excel(yil),
+        as_attachment=True,
+        filename=f"svod_yuklama_{yil}_{yil + 1}.xlsx",
+    )
