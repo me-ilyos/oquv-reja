@@ -1,0 +1,26 @@
+{% extends "web/base.html" %}
+{% block title %}Parolni o'zgartirish{% endblock %}
+{% block content %}
+<div class="topbar">
+  <div>
+    <div class="title">Parolni o'zgartirish</div>
+  </div>
+</div>
+{% if user.parol_ozgartirish_kerak %}
+<div class="alert-box warning" role="alert">
+  Siz tizimga bir martalik vaqtinchalik parol bilan kirdingiz. Davom etish uchun doimiy yangi parol o'rnating.
+</div>
+{% endif %}
+<div class="card" style="max-width:460px;">
+  <form method="post">
+    {% csrf_token %}
+    {% include "web/parts/_form_maydonlari.html" %}
+    <div style="display:flex;gap:8px;">
+      <button type="submit" class="btn btn-primary">Parolni saqlash</button>
+      {% if not user.parol_ozgartirish_kerak %}
+      <a class="btn" href="{% url 'bosh_sahifa' %}">Bekor qilish</a>
+      {% endif %}
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -45,6 +45,14 @@
           </td>
           <td style="white-space:nowrap;">
             <a class="btn" href="{% url 'office:oqituvchi_tahrir' holat.oqituvchi.pk %}">Tahrirlash</a>
+            {% if holat.oqituvchi.foydalanuvchi.pk != request.user.pk %}
+            {% if holat.oqituvchi.foydalanuvchi.rol != "SUPERADMIN" or request.user.is_superadmin %}
+            <form method="post" action="{% url 'office:oqituvchi_vaqtinchalik_parol' holat.oqituvchi.pk %}" style="display:inline">
+              {% csrf_token %}
+              <button type="submit" class="btn">Parol tiklash</button>
+            </form>
+            {% endif %}
+            {% endif %}
             <form method="post" action="{% url 'office:oqituvchi_ochirish' holat.oqituvchi.pk %}" style="display:inline" onsubmit="return confirm('O\'qituvchini o\'chirasizmi?');">
               {% csrf_token %}
               <button type="submit" class="btn btn-danger">O'chirish</button>

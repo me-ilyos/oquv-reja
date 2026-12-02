@@ -1,11 +1,12 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import include, path
 
-from web.views.auth import KirishView, bosh_sahifa
+from web.views.auth import KirishView, ParolOzgartirishView, bosh_sahifa
 
 urlpatterns = [
     path("", bosh_sahifa, name="bosh_sahifa"),
     path("kirish/", KirishView.as_view(), name="kirish"),
+    path("parol/", ParolOzgartirishView.as_view(), name="parol_ozgartirish"),
     path("chiqish/", LogoutView.as_view(), name="chiqish"),
     path("office/", include(("web.urls_office", "office"))),
     path("kafedra/", include(("web.urls_kafedra", "kafedra"))),

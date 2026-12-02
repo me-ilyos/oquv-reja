@@ -1,0 +1,40 @@
+{% extends "web/base.html" %}
+{% block title %}Vaqtinchalik parol — {{ profil }}{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  <a href="{% url 'office:oqituvchi_list' %}">O'qituvchilar</a>
+  <span class="sep">/</span>
+  <span class="current">Vaqtinchalik parol</span>
+</div>
+<div class="topbar">
+  <div>
+    <div class="title">Vaqtinchalik parol yaratildi</div>
+  </div>
+  <div class="controls">
+    <a class="btn" href="{% url 'office:oqituvchi_list' %}">&larr; O'qituvchilar ro'yxatiga</a>
+  </div>
+</div>
+
+<div class="card" style="max-width:520px;">
+  <div class="alert-box warning" role="alert">
+    Bu bir martalik parol faqat hozir ko'rsatilmoqda va serverda ochiq holda saqlanmaydi. O'qituvchi birinchi kirishda yangi parol o'rnatadi.
+  </div>
+  <div class="form-field">
+    <label>O'qituvchi</label>
+    <div><strong>{{ profil }}</strong> ({{ profil.kafedra.nomi }})</div>
+  </div>
+  <div class="form-field">
+    <label>Telefon raqam (login)</label>
+    <div><span class="code">{{ telefon }}</span></div>
+  </div>
+  <div class="form-field">
+    <label>Vaqtinchalik parol</label>
+    <div style="display:flex;gap:8px;align-items:center;" x-data="{ nusxa: false }">
+      <span class="code temp-pass-code">{{ parol }}</span>
+      <button type="button" class="btn"
+              @click="navigator.clipboard?.writeText('{{ parol|escapejs }}'); nusxa = true"
+              x-text="nusxa ? 'Nusxa olindi' : 'Nusxalash'">Nusxalash</button>
+    </div>
+  </div>
+</div>
+{% endblock %}

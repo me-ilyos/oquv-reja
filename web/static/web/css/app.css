@@ -232,3 +232,9 @@ thead .col-code, thead .col-name { background: #eef0f4; z-index: 4; }
   .table-wrap.cards td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; flex-shrink: 0; }
   .table-wrap.cards td .empty-state { text-align: center; width: 100%; }
 }
+
+/* Alerts and temporary password box */
+.alert-box { border-radius: 6px; padding: 10px 14px; font-size: 13px; margin-bottom: 14px; border: 1px solid var(--line); }
+.alert-box.warning { background: var(--elec-soft); border-color: var(--elec); color: var(--elec); }
+.alert-box.danger { background: var(--unassigned-soft); border-color: var(--unassigned); color: var(--unassigned); }
+.temp-pass-code { font-size: 14px; font-weight: 700; padding: 4px 10px; border-radius: 5px; background: var(--accent-soft); color: var(--ink); border: 1px solid var(--accent); user-select: all; }

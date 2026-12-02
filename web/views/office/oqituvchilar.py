@@ -1,16 +1,34 @@
-"""Office-wide teacher administration and coverage list."""
+"""Office-wide teacher administration, Excel import and one-time password reset."""
 
 from django.contrib import messages
-from django.http import HttpRequest, HttpResponse
-from django.shortcuts import get_object_or_404, redirect
+from django.core.exceptions import ValidationError
+from django.http import FileResponse, HttpRequest, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.decorators import method_decorator
+from django.views import View
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 from django.views.generic import FormView, TemplateView
 
-from accounts.models import Department, OqituvchiProfil
+from accounts.excel_import import (
+    oqituvchilar_excel_import,
+    oqituvchilar_namuna_excel,
+)
+from accounts.models import Department, OqituvchiProfil, Rol
+from accounts.services import vaqtinchalik_parol_yarat
 from plans import dashboard, services
 from web.forms.oqituvchi import OqituvchiTahrirForm, OqituvchiYaratishForm
 from web.mixins import OfficeAdminTalabMixin, office_admin_talab
 from web.views.office.dashboard import yilni_tanlash
+
+
+def _no_store_render(
+    request: HttpRequest, shablon: str, kontekst: dict[str, object]
+) -> HttpResponse:
+    javob = render(request, shablon, kontekst)
+    javob["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0, private"
+    javob["Pragma"] = "no-cache"
+    return javob
 
 
 class OqituvchiListView(OfficeAdminTalabMixin, TemplateView):
@@ -85,3 +103,74 @@ def oqituvchi_ochirish(request: HttpRequest, pk: int) -> HttpResponse:
         profil.foydalanuvchi.delete()
         messages.success(request, f"{profil} o'chirildi.")
     return redirect("office:oqituvchi_list")
+
+
+@require_POST
+@never_cache
+@office_admin_talab
+def oqituvchi_vaqtinchalik_parol(request: HttpRequest, pk: int) -> HttpResponse:
+    profil = get_object_or_404(
+        OqituvchiProfil.objects.select_related("foydalanuvchi", "kafedra"),
+        pk=pk,
+    )
+    target = profil.foydalanuvchi
+    if target.pk == request.user.pk:
+        messages.error(request, "O'z parolingizni Parol sahifasidan o'zgartiring.")
+        return redirect("office:oqituvchi_list")
+    if target.rol == Rol.SUPERADMIN and request.user.rol != Rol.SUPERADMIN:
+        messages.error(request, "Superadmin parolini tiklashga ruxsat yo'q.")
+        return redirect("office:oqituvchi_list")
+    parol = vaqtinchalik_parol_yarat(target)
+    return _no_store_render(
+        request,
+        "web/office/oqituvchilar/vaqtinchalik_parol.html",
+        {
+            "profil": profil,
+            "telefon": target.telefon,
+            "parol": parol,
+        },
+    )
+
+
+@method_decorator(never_cache, name="dispatch")
+class OqituvchiImportView(OfficeAdminTalabMixin, View):
+    template_name = "web/office/oqituvchilar/import.html"
+
+    def get(self, request: HttpRequest) -> HttpResponse:
+        return _no_store_render(request, self.template_name, {})
+
+    def post(self, request: HttpRequest) -> HttpResponse:
+        fayl = request.FILES.get("fayl")
+        if fayl is None:
+            return _no_store_render(
+                request,
+                self.template_name,
+                {"xatolar": ["Excel (.xlsx) faylini tanlang."]},
+            )
+        try:
+            natija = oqituvchilar_excel_import(fayl)
+        except ValidationError as exc:
+            return _no_store_render(
+                request, self.template_name, {"xatolar": exc.messages}
+            )
+        messages.success(
+            request,
+            (
+                f"{len(natija.yaratilganlar)} ta o'qituvchi qo'shildi, "
+                f"{len(natija.otkazildi_mavjud)} ta mavjud raqam o'tkazib yuborildi."
+            ),
+        )
+        return _no_store_render(
+            request,
+            self.template_name,
+            {"natija": natija, "yaratilganlar_json": natija.yaratilganlar},
+        )
+
+
+@office_admin_talab
+def oqituvchi_namuna_excel_view(request: HttpRequest) -> HttpResponse:
+    return FileResponse(
+        oqituvchilar_namuna_excel(),
+        as_attachment=True,
+        filename="oqituvchilar_namuna.xlsx",
+    )

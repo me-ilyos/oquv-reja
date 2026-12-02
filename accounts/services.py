@@ -1,5 +1,8 @@
 """Staff management actions: teacher accounts and department heads."""
 
+import secrets
+
+from django.contrib.auth.hashers import PBKDF2PasswordHasher, get_hasher, make_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
@@ -12,6 +15,34 @@ from accounts.models import (
     Universitet,
 )
 from accounts.phone import normalize_phone
+
+_VAQTINCHALIK_ALIFBO = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_VAQTINCHALIK_PBKDF2_ITERATSIYA = 20_000
+
+
+def vaqtinchalik_parol_tasodifiy(uzunlik: int = 12) -> str:
+    """Generate a high-entropy readable cryptographic one-time password."""
+    return "".join(secrets.choice(_VAQTINCHALIK_ALIFBO) for _ in range(uzunlik))
+
+
+def vaqtinchalik_parol_xeshla(parol: str) -> str:
+    """Hash a single-use forced-reset password quickly without blocking requests."""
+    hasher = get_hasher()
+    if isinstance(hasher, PBKDF2PasswordHasher):
+        return hasher.encode(
+            parol, hasher.salt(), iterations=_VAQTINCHALIK_PBKDF2_ITERATSIYA
+        )
+    return make_password(parol)
+
+
+@transaction.atomic
+def vaqtinchalik_parol_yarat(foydalanuvchi: Foydalanuvchi) -> str:
+    """Assign a one-time temporary password requiring immediate change on login."""
+    parol = vaqtinchalik_parol_tasodifiy()
+    foydalanuvchi.password = vaqtinchalik_parol_xeshla(parol)
+    foydalanuvchi.parol_ozgartirish_kerak = True
+    foydalanuvchi.save(update_fields=["password", "parol_ozgartirish_kerak"])
+    return parol
 
 
 def universitet_olish() -> Universitet | None:
@@ -56,10 +87,13 @@ def oqituvchi_yangilash(
     foydalanuvchi.telefon = normalize_phone(telefon)
     foydalanuvchi.first_name = first_name
     foydalanuvchi.last_name = last_name
+    yangilanadigan = ["telefon", "first_name", "last_name"]
     if yangi_parol:
         foydalanuvchi.set_password(yangi_parol)
+        foydalanuvchi.parol_ozgartirish_kerak = False
+        yangilanadigan.extend(["password", "parol_ozgartirish_kerak"])
     foydalanuvchi.full_clean(exclude=["password"])
-    foydalanuvchi.save()
+    foydalanuvchi.save(update_fields=yangilanadigan)
     profil.kafedra = kafedra
     profil.turi = turi
     profil.save(update_fields=["kafedra", "turi"])

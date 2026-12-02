@@ -27,6 +27,7 @@ class FoydalanuvchiAdmin(UserAdmin):
                     "is_active",
                     "is_staff",
                     "is_superuser",
+                    "parol_ozgartirish_kerak",
                     "groups",
                     "user_permissions",
                 )

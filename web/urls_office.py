@@ -20,10 +20,13 @@ from web.views.office.kafedralar import (
     kafedra_ochirish,
 )
 from web.views.office.oqituvchilar import (
+    OqituvchiImportView,
     OqituvchiListView,
     OqituvchiTahrirView,
     OqituvchiYangiView,
+    oqituvchi_namuna_excel_view,
     oqituvchi_ochirish,
+    oqituvchi_vaqtinchalik_parol,
 )
 from web.views.office.rejalar import (
     RejaDetailView,
@@ -61,6 +64,14 @@ urlpatterns = [
     path("kafedralar/<int:pk>/ochirish/", kafedra_ochirish, name="kafedra_ochirish"),
     path("kafedralar/<int:pk>/mudir/", kafedra_mudir, name="kafedra_mudir"),
     path("oqituvchilar/", OqituvchiListView.as_view(), name="oqituvchi_list"),
+    path(
+        "oqituvchilar/import/", OqituvchiImportView.as_view(), name="oqituvchi_import"
+    ),
+    path(
+        "oqituvchilar/namuna/",
+        oqituvchi_namuna_excel_view,
+        name="oqituvchi_namuna_excel",
+    ),
     path("oqituvchilar/yangi/", OqituvchiYangiView.as_view(), name="oqituvchi_yangi"),
     path(
         "oqituvchilar/<int:pk>/tahrir/",
@@ -69,5 +80,10 @@ urlpatterns = [
     ),
     path(
         "oqituvchilar/<int:pk>/ochirish/", oqituvchi_ochirish, name="oqituvchi_ochirish"
+    ),
+    path(
+        "oqituvchilar/<int:pk>/vaqtinchalik-parol/",
+        oqituvchi_vaqtinchalik_parol,
+        name="oqituvchi_vaqtinchalik_parol",
     ),
 ]

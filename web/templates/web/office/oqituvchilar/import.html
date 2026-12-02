@@ -1,0 +1,118 @@
+{% extends "web/base.html" %}
+{% block title %}O'qituvchilarni Excel dan import qilish{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  <a href="{% url 'office:oqituvchi_list' %}">O'qituvchilar</a>
+  <span class="sep">/</span>
+  <span class="current">Excel import</span>
+</div>
+<div class="topbar">
+  <div>
+    <div class="title">O'qituvchilarni Excel dan import qilish</div>
+  </div>
+  <div class="controls">
+    <a class="btn" href="{% url 'office:oqituvchi_namuna_excel' %}">Namuna (.xlsx) yuklab olish</a>
+  </div>
+</div>
+
+<div class="card">
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <div class="form-field form-field-wide">
+      <label for="id_fayl">Excel fayl (.xlsx, ko'pi bilan 200 qator)</label>
+      <input id="id_fayl" type="file" name="fayl" accept=".xlsx" required>
+      <span class="helptext">
+        Ustunlar: <strong>Familiya | Ism | Telefon (+998...) | Kafedra nomi | Lavozim</strong>.
+        Aniq nomlar uchun namuna fayldagi &laquo;Ma'lumotnoma&raquo; varag'iga qarang.
+      </span>
+    </div>
+    {% if xatolar %}
+    <div class="alert-box danger" role="alert">
+      <strong>Faylda xatoliklar topildi:</strong>
+      <ul style="margin:6px 0 0 18px;padding:0;">
+        {% for x in xatolar %}<li>{{ x }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    <div style="display:flex;gap:8px;">
+      <button type="submit" class="btn btn-primary">Import qilish</button>
+      <a class="btn" href="{% url 'office:oqituvchi_list' %}">Bekor qilish</a>
+    </div>
+  </form>
+</div>
+
+{% if natija %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+    <div>
+      <h2 style="margin:0 0 4px;">Import natijasi (bir martalik parollar)</h2>
+      <div class="credits">
+        Yaratildi: <strong>{{ natija.yaratilganlar|length }}</strong> ta ·
+        Mavjud (o'tkazildi): <strong>{{ natija.otkazildi_mavjud|length }}</strong> ta.
+        Parollar serverda saqlanmaydi — hozir yuklab oling yoki nusxa oling.
+      </div>
+    </div>
+    {% if yaratilganlar_json %}
+    <div style="display:flex;gap:8px;">
+      <button type="button" class="btn btn-primary" onclick="yuklabOlishCsv()">CSV (.csv) yuklab olish</button>
+      <button type="button" class="btn" onclick="window.print()">Chop etish</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if natija.yaratilganlar %}
+  <div class="table-wrap narrow cards">
+    <table>
+      <thead>
+        <tr>
+          <th>F.I.Sh.</th>
+          <th>Telefon</th>
+          <th>Kafedra</th>
+          <th>Lavozim</th>
+          <th>Vaqtinchalik parol</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for q in natija.yaratilganlar %}
+        <tr>
+          <td data-label="F.I.Sh."><strong>{{ q.ism }}</strong></td>
+          <td data-label="Telefon"><span class="code">{{ q.telefon }}</span></td>
+          <td data-label="Kafedra">{{ q.kafedra }}</td>
+          <td data-label="Lavozim">{{ q.lavozim }}</td>
+          <td data-label="Vaqtinchalik parol"><span class="code temp-pass-code">{{ q.parol }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ yaratilganlar_json|json_script:"import-parollar-data" }}
+  <script>
+    function _csvKatak(qiymat) {
+      var matn = String(qiymat == null ? "" : qiymat).replace(/[\x00-\x1f]/g, "");
+      if (/^[=+\-@\t\r]/.test(matn.trimStart())) {
+        matn = "'" + matn;
+      }
+      return '"' + matn.replace(/"/g, '""') + '"';
+    }
+    function yuklabOlishCsv() {
+      var el = document.getElementById("import-parollar-data");
+      if (!el) return;
+      var qatorlar = JSON.parse(el.textContent || "[]");
+      var csv = ["F.I.Sh.,Telefon,Kafedra,Lavozim,Vaqtinchalik parol"];
+      qatorlar.forEach(function (q) {
+        csv.push([q.ism, q.telefon, q.kafedra, q.lavozim, q.parol].map(_csvKatak).join(","));
+      });
+      var blob = new Blob(["\uFEFF" + csv.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "yangi_oqituvchilar_parollari.csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  </script>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
