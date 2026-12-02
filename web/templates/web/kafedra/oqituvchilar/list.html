@@ -2,68 +2,111 @@
 {% load ui %}
 {% block title %}{{ kafedra.nomi }} — O'qituvchilar{% endblock %}
 {% block content %}
-<div class="topbar">
-  <div>
-    <div class="title"><span class="badge-major">{{ kafedra.nomi }}</span>O'qituvchilar</div>
-  </div>
-  <div class="controls">
-    {% if yillar %}
-    <form method="get">
-      <select name="yil" onchange="this.form.submit()">
-        {% for y in yillar %}
-        <option value="{{ y }}" {% if y == yil %}selected{% endif %}>{{ y }}/{{ y|add:1 }} o'quv yili</option>
-        {% endfor %}
-      </select>
-    </form>
-    {% endif %}
-    <a class="btn btn-primary" href="{% url 'kafedra:oqituvchi_yangi' %}">+ Yangi o'qituvchi</a>
-  </div>
-</div>
-<div x-data="{ qidiruv: '' }">
-  <div class="controls" style="margin-bottom:10px;">
-    <div class="search">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-      <input type="text" placeholder="Ism yoki telefon" x-model="qidiruv">
+<div id="kafedra-oqituvchilar-jonli">
+  <div class="topbar">
+    <div>
+      <div class="title topbar-title-flex">
+        <span>Kafedra o'qituvchilari</span>
+        <span class="badge-major">{{ kafedra.nomi }}</span>
+      </div>
+    </div>
+    <div class="controls">
+      {% if yillar %}
+      <form method="get">
+        {% url 'kafedra:oqituvchi_list' as oqit_url %}
+        {% include "web/parts/_yil_tanlov.html" with hx_url=oqit_url hx_target="#kafedra-oqituvchilar-jonli" %}
+      </form>
+      {% endif %}
+      <a class="btn btn-primary" href="{% url 'kafedra:oqituvchi_yangi' %}">+ Yangi o'qituvchi</a>
     </div>
   </div>
-  <div class="table-wrap narrow cards">
-    <table>
-      <thead>
-        <tr>
-          <th>F.I.Sh</th>
-          <th>Telefon</th>
-          <th>Lavozim</th>
-          <th class="num">Minimal soat</th>
-          <th class="num">Yuklama soat</th>
-          <th style="min-width:120px;">Qamrov</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for holat in holatlar %}
-        <tr data-nomi="{{ holat.oqituvchi|stringformat:'s'|lower }} {{ holat.oqituvchi.foydalanuvchi.telefon }}"
-            x-show="qidiruv === '' || $el.dataset.nomi.includes(qidiruv.toLowerCase())">
-          <td data-label="F.I.Sh">
-            <span class="teacher-chip" style="cursor:default;">
-              <span class="avatar">{{ holat.oqituvchi|stringformat:"s"|bosh_harflar }}</span>{{ holat.oqituvchi }}
-            </span>
-          </td>
-          <td data-label="Telefon"><span class="code">{{ holat.oqituvchi.foydalanuvchi.telefon }}</span></td>
-          <td data-label="Lavozim">{{ holat.oqituvchi.turi.nomi }}</td>
-          <td class="num" data-label="Minimal soat">{{ holat.min_soat }}</td>
-          <td class="num" data-label="Yuklama soat">{{ holat.jami_soat }}</td>
-          <td data-label="Qamrov">
-            {% with f=holat.jami_soat|foiz:holat.min_soat %}
-            <div class="progress" title="{{ f }}%"><div class="fill {% if holat.kamomad %}warn{% endif %}" style="width:{{ f }}%;"></div></div>
-            {% endwith %}
-          </td>
-          <td><a class="btn" href="{% url 'kafedra:oqituvchi_tahrir' holat.oqituvchi.pk %}">Tahrirlash</a></td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="7"><div class="empty-state">Kafedrada o'qituvchilar yo'q.</div></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  <div class="stats" data-jonli="kafedra-oqituvchilar-statlar">
+    <div class="stat"><div class="num">{{ oqituvchilar_soni }}</div><div class="lbl">O'qituvchilar soni</div></div>
+    <div class="stat ok"><div class="num">{{ jami_yuklama }}</div><div class="lbl">Jami yuklama soat</div></div>
+    <div class="stat"><div class="num">{{ jami_min }}</div><div class="lbl">Jami minimal norma</div></div>
+    <div class="stat {% if kamomadli_soni %}warn{% else %}ok{% endif %}"><div class="num">{{ kamomadli_soni }}</div><div class="lbl">Kamomadi bor o'qituvchilar</div></div>
+  </div>
+  <form method="get" action="{% url 'kafedra:oqituvchi_list' %}" class="filter-toolbar"
+        x-data="{ qText: '{{ qidiruv_q|escapejs }}', faolKamomad: {{ faqat_kamomad|yesno:'true,false' }} }"
+        hx-get="{% url 'kafedra:oqituvchi_list' %}"
+        hx-trigger="input changed delay:350ms from:input[name='q'], change from:input[name='kamomad'], submit"
+        hx-target="#kafedra-oqituvchilar-jadval" hx-select="#kafedra-oqituvchilar-jadval" hx-swap="outerHTML"
+        hx-push-url="true" hx-indicator="#htmx-yuklanish">
+    <input type="hidden" name="yil" value="{{ yil }}">
+    <div class="filter-toolbar-left">
+      <div class="search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input type="text" name="q" value="{{ qidiruv_q }}" x-model="qText" placeholder="Ism, lavozim yoki telefon" aria-label="O'qituvchi qidirish">
+        <button type="button" class="search-clear" x-show="qText !== ''" x-cloak
+                @click="qText = ''; $nextTick(() => $el.closest('form').requestSubmit())"
+                aria-label="Qidiruvni tozalash" title="Tozalash">✕</button>
+      </div>
+      <label class="chip-btn chip-toggle {% if faqat_kamomad %}active{% endif %}" :class="faolKamomad && 'active'">
+        <input type="checkbox" name="kamomad" value="1" class="chip-check-native" x-model="faolKamomad" {% if faqat_kamomad %}checked{% endif %}>
+        <span class="chip-check-box" aria-hidden="true">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        </span>
+        <span>Faqat kamomadi borlar</span>
+      </label>
+    </div>
+  </form>
+  <div id="kafedra-oqituvchilar-jadval">
+    <div class="table-wrap narrow cards">
+      <table>
+        <thead>
+          <tr>
+            <th>F.I.Sh</th>
+            <th>Telefon</th>
+            <th>Lavozim</th>
+            <th class="num">Minimal soat</th>
+            <th class="num">Yuklama soat</th>
+            <th class="col-qamrov">Qamrov</th>
+            <th class="col-center">Amallar</th>
+          </tr>
+        </thead>
+        <tbody data-jonli="kafedra-oqituvchilar-tbody">
+          {% for holat in holatlar %}
+          <tr>
+            <td data-label="F.I.Sh">
+              <span class="teacher-chip static-chip">
+                <span class="avatar">{{ holat.oqituvchi|stringformat:"s"|bosh_harflar }}</span>
+                <span class="chip-label">{{ holat.oqituvchi }}</span>
+              </span>
+            </td>
+            <td data-label="Telefon"><span class="code">{{ holat.oqituvchi.foydalanuvchi.telefon }}</span></td>
+            <td data-label="Lavozim">{{ holat.oqituvchi.turi.nomi|capfirst }}</td>
+            <td class="num" data-label="Minimal soat">{{ holat.min_soat }}</td>
+            <td class="num" data-label="Yuklama soat">{{ holat.jami_soat }}</td>
+            <td data-label="Qamrov">
+              {% with f=holat.jami_soat|foiz:holat.min_soat %}
+              <div class="qamrov-cell">
+                <div class="progress" title="{{ f }}%"><div class="fill {% if holat.kamomad %}warn{% endif %}" data-width="{{ f }}"></div></div>
+                <span class="qamrov-pct">{{ f }}%</span>
+              </div>
+              {% endwith %}
+            </td>
+            <td class="col-center col-nowrap" data-label="Amallar">
+              <div class="row-actions row-actions-center">
+                <button type="button" class="btn btn-sm"
+                        data-modal-title="{{ holat.oqituvchi }}"
+                        data-modal-subtitle="{{ kafedra.nomi }} · {{ holat.oqituvchi.turi.nomi }}"
+                        {% if request.user.is_superadmin or not holat.oqituvchi.foydalanuvchi.is_office_admin and not holat.oqituvchi.foydalanuvchi.is_superadmin %}data-modal-edit-url="{% url 'kafedra:oqituvchi_tahrir' holat.oqituvchi.pk %}"{% endif %}
+                        data-row-modal="F.I.Sh::{{ holat.oqituvchi }}||Telefon::{{ holat.oqituvchi.foydalanuvchi.telefon }}||Lavozim::{{ holat.oqituvchi.turi.nomi }}||Minimal norma::{{ holat.min_soat }} soat||Joriy yuklama::{{ holat.jami_soat }} soat||Kamomad::{{ holat.kamomad }} soat||Qoplanish::{{ holat.jami_soat|foiz:holat.min_soat }}%">
+                  Ko'rish
+                </button>
+                {% if request.user.is_superadmin or not holat.oqituvchi.foydalanuvchi.is_office_admin and not holat.oqituvchi.foydalanuvchi.is_superadmin %}
+                <a class="btn btn-sm" href="{% url 'kafedra:oqituvchi_tahrir' holat.oqituvchi.pk %}">Tahrirlash</a>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="7"><div class="empty-state">O'qituvchilar topilmadi.</div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "web/parts/_sahifalash.html" with page_obj=page_obj query_prefix=query_prefix hx_target="#kafedra-oqituvchilar-jadval" %}
   </div>
 </div>
 {% endblock %}

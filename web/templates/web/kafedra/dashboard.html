@@ -3,52 +3,91 @@
 {% block content %}
 <div class="topbar">
   <div>
-    <div class="title"><span class="badge-major">{{ kafedra.nomi }}</span>Kafedra yuklamasi</div>
+    <div class="title topbar-title-flex">
+      <span>Kafedra yuklamasi boshqaruv paneli</span>
+      <span class="badge-major">{{ kafedra.nomi }}</span>
+    </div>
   </div>
   <div class="controls">
     {% if yillar %}
     <form method="get">
-      <select name="yil" onchange="this.form.submit()">
-        {% for y in yillar %}
-        <option value="{{ y }}" {% if y == yil %}selected{% endif %}>{{ y }}/{{ y|add:1 }} o'quv yili</option>
-        {% endfor %}
-      </select>
+      {% url 'kafedra:dashboard' as dash_url %}
+      {% include "web/parts/_yil_tanlov.html" with hx_url=dash_url hx_target="#kafedra-dashboard-jonli" %}
     </form>
     {% endif %}
   </div>
 </div>
+<div id="kafedra-dashboard-jonli">
 {% include "web/kafedra/_statlar.html" %}
-<div class="legend">
-  <span><span class="dot" style="background:var(--mand);"></span>To'liq taqsimlangan</span>
-  <span><span class="dot" style="background:var(--unassigned-soft);border:1px solid var(--unassigned);"></span>Qoldiq soat bor</span>
+<div x-data="{
+       qidiruv: '',
+       faqat_qoldiq: false,
+       oobSikl: 0,
+       mosSoni() {
+         void this.oobSikl;
+         const body = this.$refs.fsBody;
+         if (!body) return 0;
+         const q = this.qidiruv.toLowerCase();
+         let son = 0;
+         body.querySelectorAll('tr[id^=fs-qator-]').forEach((tr) => {
+           const ok = (!this.faqat_qoldiq || tr.dataset.qoldiq === '1') && (q === '' || (tr.dataset.nomi || '').includes(q));
+           if (ok) son++;
+         });
+         return son;
+       }
+     }"
+     @htmx:after-settle.window="oobSikl++">
+  <div class="filter-toolbar">
+    <div class="filter-toolbar-left">
+      {% include "web/parts/_qidiruv.html" with placeholder="Fan nomi, kodi yoki yo'nalish..." aria_label="Fan qidirish" %}
+      <label class="chip-btn chip-toggle" :class="faqat_qoldiq && 'active'">
+        <input type="checkbox" class="chip-check-native" x-model="faqat_qoldiq">
+        <span class="chip-check-box" aria-hidden="true">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        </span>
+        <span>Faqat qoldiq soati borlar</span>
+      </label>
+    </div>
+    <div class="legend legend-inline">
+      <span><span class="dot" style="background:var(--mand);"></span>To'liq taqsimlangan</span>
+      <span><span class="dot" style="background:var(--unassigned);"></span>Qoldiq soat bor</span>
+    </div>
+  </div>
+  <div class="table-wrap cards">
+    <table class="kafedra-dash-table">
+      <thead>
+        <tr>
+          <th class="col-code">Kod</th>
+          <th class="col-name">Fan nomi</th>
+          <th>Yo'nalish</th>
+          <th>Semestr</th>
+          <th class="sem-h">Ma'ruza</th>
+          <th class="sem-h">Amaliyot</th>
+          <th class="sem-h">Lab.</th>
+          <th class="sem-h">Seminar</th>
+          <th class="sem-h">Kurs ishi</th>
+          <th class="col-center">Taqsimot</th>
+        </tr>
+      </thead>
+      <tbody data-jonli="kafedra-fs-tbody" x-ref="fsBody">
+        {% for satr in fs_satrlar %}
+        {% include "web/kafedra/_fs_qatori.html" %}
+        <tr class="panel-row"
+            data-nomi="{{ satr.fan_semestr.variant.nomi|lower }} {{ satr.fan_semestr.variant.kodi|lower }} {{ satr.fan_semestr.variant.fan.reja.yonalish_kodi|lower }} {{ satr.fan_semestr.variant.fan.reja.yonalish_nomi|lower }}"
+            x-show="(oobSikl >= 0) && (!faqat_qoldiq || document.getElementById('fs-qator-{{ satr.fan_semestr.pk }}')?.dataset.qoldiq === '1') && (qidiruv === '' || $el.dataset.nomi.includes(qidiruv.toLowerCase()))"><td colspan="10" style="padding:0;border-bottom:0;">
+          <div id="panel-{{ satr.fan_semestr.pk }}"></div>
+        </td></tr>
+        {% empty %}
+        <tr><td colspan="10"><div class="empty-state">Bu o'quv yilida kafedraga biriktirilgan fanlar yo'q.</div></td></tr>
+        {% endfor %}
+        {% if fs_satrlar %}
+        <tr x-show="(qidiruv !== '' || faqat_qoldiq) && mosSoni() === 0" x-cloak>
+          <td colspan="10"><div class="empty-state empty-state-filtered">Filtr bo'yicha mos fan topilmadi. <button type="button" class="btn btn-sm" @click="qidiruv = ''; faqat_qoldiq = false">Filtrni tozalash</button></div></td>
+        </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
 </div>
-<div class="table-wrap narrow">
-  <table>
-    <thead>
-      <tr>
-        <th>Fan</th>
-        <th>Semestr</th>
-        <th class="sem-h">Ma'ruza</th>
-        <th class="sem-h">Amaliyot</th>
-        <th class="sem-h">Lab.</th>
-        <th class="sem-h">Seminar</th>
-        <th class="sem-h">Kurs ishi</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for satr in fs_satrlar %}
-      {% include "web/kafedra/_fs_qatori.html" %}
-      <tr><td colspan="8" style="padding:0;border-bottom:0;">
-        <div id="panel-yuk-{{ satr.fan_semestr.pk }}" class="htmx-indicator" style="padding:12px 8px;">
-          <div class="skeleton-bar" style="width:38%;height:13px;"></div>
-        </div>
-        <div id="panel-{{ satr.fan_semestr.pk }}"></div>
-      </td></tr>
-      {% empty %}
-      <tr><td colspan="8"><div class="empty-state">Bu o'quv yilida kafedraga biriktirilgan fanlar yo'q.</div></td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
 </div>
 {% endblock %}

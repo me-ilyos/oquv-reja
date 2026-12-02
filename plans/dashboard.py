@@ -45,6 +45,22 @@ def tanlanadigan_yillar() -> list[int]:
     return sorted(y for y in yillar if y >= joriy)
 
 
+def yilni_tanlash(sorov_yil: str | None) -> tuple[list[int], int | None]:
+    """Validate the requested year against the offered (non-past) list."""
+    yillar = tanlanadigan_yillar()
+    if not yillar:
+        return [], None
+    if (
+        sorov_yil
+        and sorov_yil.isascii()
+        and sorov_yil.isdigit()
+        and int(sorov_yil) in yillar
+    ):
+        return yillar, int(sorov_yil)
+    joriy = joriy_akademik_yil()
+    return yillar, joriy if joriy in yillar else yillar[0]
+
+
 @dataclass(frozen=True)
 class DashboardStat:
     """KPI card values computed from one list of TalabSatri rows."""
@@ -325,10 +341,13 @@ class KafedraQamrov:
     oqituvchilar_soni: int
 
 
-def kafedra_qamrovi(akademik_yil: int) -> list[KafedraQamrov]:
+def kafedra_qamrovi(
+    akademik_yil: int, *, taqsimot: list[TalabSatri] | None = None
+) -> list[KafedraQamrov]:
     biriktirilgan: dict[int, int] = defaultdict(int)
     taqsimlangan: dict[int, int] = defaultdict(int)
-    for satr in ofis_taqsimoti(akademik_yil):
+    satrlar = taqsimot if taqsimot is not None else ofis_taqsimoti(akademik_yil)
+    for satr in satrlar:
         kafedra_id = satr.fan_semestr.variant.kafedra_id
         if kafedra_id is None:
             continue

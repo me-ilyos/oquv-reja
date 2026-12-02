@@ -1,11 +1,5 @@
 {% load ui %}
-<div x-data="{ qidiruv: '' }">
-  <div class="controls" style="margin-bottom:10px;">
-    <div class="search">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#666" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-      <input type="text" placeholder="Ism yoki telefon" x-model="qidiruv">
-    </div>
-  </div>
+<div>
   <div class="table-wrap narrow cards">
     <table>
       <thead>
@@ -16,39 +10,60 @@
           <th>Lavozim</th>
           <th class="num">Minimal soat</th>
           <th class="num">Yuklama soat</th>
-          <th style="min-width:120px;">Qamrov</th>
-          <th></th>
+          <th class="col-qamrov">Qamrov</th>
+          <th class="col-center">Amallar</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody data-jonli="office-oqituvchilar-tbody">
         {% for holat in holatlar %}
-        <tr data-nomi="{{ holat.oqituvchi|stringformat:'s'|lower }} {{ holat.oqituvchi.foydalanuvchi.telefon }}"
-            x-show="qidiruv === '' || $el.dataset.nomi.includes(qidiruv.toLowerCase())">
+        <tr>
           <td data-label="F.I.Sh">
-            <span class="teacher-chip" style="cursor:default;">
+            <span class="teacher-chip static-chip">
               <span class="avatar">{{ holat.oqituvchi|stringformat:"s"|bosh_harflar }}</span>
-              {{ holat.oqituvchi }}
+              <span class="chip-label">{{ holat.oqituvchi }}</span>
               {% if not holat.oqituvchi.foydalanuvchi.is_active %}<span class="tag tag-elec">FAOL EMAS</span>{% endif %}
             </span>
           </td>
           <td data-label="Telefon"><span class="code">{{ holat.oqituvchi.foydalanuvchi.telefon }}</span></td>
           <td data-label="Kafedra">{{ holat.oqituvchi.kafedra.nomi }}</td>
-          <td data-label="Lavozim">{{ holat.oqituvchi.turi.nomi }}</td>
-          <td class="num" data-label="Minimal soat">{{ holat.min_soat }}</td>
-          <td class="num" data-label="Yuklama soat">{{ holat.jami_soat }}</td>
+          <td data-label="Lavozim">{{ holat.oqituvchi.turi.nomi|capfirst }}</td>
+          <td class="num" data-label="Minimal soat"><span class="hour-tag">{{ holat.min_soat }} soat</span></td>
+          <td class="num" data-label="Yuklama soat"><span class="hour-tag accent">{{ holat.jami_soat }} soat</span></td>
           <td data-label="Qamrov">
             {% with f=holat.jami_soat|foiz:holat.min_soat %}
-            <div class="progress" title="{{ f }}% ({% if holat.kamomad %}kamomad {{ holat.kamomad }} soat{% else %}to'ldi{% endif %})">
-              <div class="fill {% if holat.kamomad %}warn{% endif %}" style="width:{{ f }}%;"></div>
+            <div class="qamrov-cell">
+              <div class="progress" title="{{ f }}% ({% if holat.kamomad %}kamomad {{ holat.kamomad }} soat{% else %}to'ldi{% endif %})">
+                <div class="fill {% if holat.kamomad %}warn{% endif %}" data-width="{{ f }}"></div>
+              </div>
+              <span class="qamrov-pct">{{ f }}%</span>
             </div>
             {% endwith %}
           </td>
-          <td style="white-space:nowrap;">
-            <a class="btn" href="{% url 'office:oqituvchi_tahrir' holat.oqituvchi.pk %}">Tahrirlash</a>
-            <form method="post" action="{% url 'office:oqituvchi_ochirish' holat.oqituvchi.pk %}" style="display:inline" onsubmit="return confirm('O\'qituvchini o\'chirasizmi?');">
-              {% csrf_token %}
-              <button type="submit" class="btn btn-danger">O'chirish</button>
-            </form>
+          <td class="col-center col-nowrap" data-label="Amallar">
+            <div class="row-actions row-actions-center">
+              <button type="button" class="btn btn-sm"
+                      data-modal-title="{{ holat.oqituvchi }}"
+                      data-modal-subtitle="{{ holat.oqituvchi.kafedra.nomi }} · {{ holat.oqituvchi.turi.nomi|capfirst }}"
+                      {% if holat.oqituvchi.foydalanuvchi.rol != 'SUPERADMIN' or request.user.rol == 'SUPERADMIN' %}data-modal-edit-url="{% url 'office:oqituvchi_tahrir' holat.oqituvchi.pk %}"{% endif %}
+                      data-row-modal="F.I.Sh::{{ holat.oqituvchi }}||Telefon::{{ holat.oqituvchi.foydalanuvchi.telefon }}||Kafedra::{{ holat.oqituvchi.kafedra.nomi }}||Lavozim::{{ holat.oqituvchi.turi.nomi|capfirst }}||Minimal norma::{{ holat.min_soat }} soat||Joriy yuklama::{{ holat.jami_soat }} soat||Kamomad::{{ holat.kamomad }} soat||Qoplanish::{{ holat.jami_soat|foiz:holat.min_soat }}%">
+                Ko'rish
+              </button>
+              {% if holat.oqituvchi.foydalanuvchi.rol != 'SUPERADMIN' or request.user.rol == 'SUPERADMIN' %}
+              <a class="btn btn-sm" href="{% url 'office:oqituvchi_tahrir' holat.oqituvchi.pk %}">Tahrirlash</a>
+              {% if holat.oqituvchi.foydalanuvchi_id != request.user.pk %}
+              <form method="post" action="{% url 'office:oqituvchi_ochirish' holat.oqituvchi.pk %}" style="display:inline"
+                    data-modal-title="O'qituvchini o'chirish"
+                    data-modal-subtitle="{{ holat.oqituvchi }} ({{ holat.oqituvchi.kafedra.nomi }})"
+                    data-modal-confirm="{{ holat.oqituvchi }} hisobini o'chirasizmi? Agar o'qituvchida faol yuklama bo'lsa, ma'lumotlar saqlanib hisob faolsizlantiriladi."
+                    data-modal-type="danger"
+                    data-modal-btn="Ha, o'chirish">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="btn btn-ghost-danger btn-sm">O'chirish</button>
+              </form>
+              {% endif %}
+              {% endif %}
+            </div>
           </td>
         </tr>
         {% empty %}
@@ -57,4 +72,5 @@
       </tbody>
     </table>
   </div>
+  {% include "web/parts/_sahifalash.html" with page_obj=page_obj query_prefix=query_prefix hx_target="#oqituvchilar-jonli" %}
 </div>

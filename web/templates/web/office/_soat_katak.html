@@ -1,4 +1,4 @@
-<td class="sem-cell">
+<td class="sem-cell"{% if label %} data-label="{{ label }}"{% endif %}>
   {% if soat == None %}
   <div class="sem-fill" style="background:var(--unassigned-soft);color:var(--unassigned);" title="Talabalar yoki guruhlar soni kiritilmagan">?</div>
   {% elif soat %}

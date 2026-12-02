@@ -3,17 +3,470 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"historyCacheSize": 0}'>
+<meta name="login-url" content="{% url 'kirish' %}">
 <title>{% block title %}O'quv yuklamasi{% endblock %}</title>
 <link rel="stylesheet" href="{% static 'web/css/app.css' %}">
+<link rel="stylesheet" href="{% static 'web/css/print.css' %}">
 <script src="{% static 'web/js/htmx.min.js' %}" defer></script>
+<script>
+  document.addEventListener('htmx:configRequest', (e) => {
+    const csrfEl = document.getElementById('csrf-meta');
+    if (csrfEl && csrfEl.dataset.csrf) {
+      e.detail.headers['X-CSRFToken'] = csrfEl.dataset.csrf;
+    }
+  });
+  document.addEventListener('alpine:init', () => {
+    Alpine.data('popover', () => ({ ochiq: false, q: '' }));
+    Alpine.data('jadvalPopover', (sozlamalar = {}) => {
+      const ochiqKalit = sozlamalar.ochiq || 'ochiq';
+      const qKalit = sozlamalar.q || 'q';
+      return {
+        [ochiqKalit]: false,
+        [qKalit]: '',
+        tepagaOchil: false,
+        posStyle: {},
+        mosSoni() {
+          const royxat = this.$refs.royxat;
+          if (!royxat) return 0;
+          const kalit = (this[qKalit] || '').trim().toLowerCase();
+          let soni = 0;
+          for (const el of royxat.querySelectorAll('[data-nomi]')) {
+            if (!kalit || (el.dataset.nomi || '').includes(kalit)) soni += 1;
+          }
+          return soni;
+        },
+        joylash(tugmaEl) {
+          const el = tugmaEl || this.$el.querySelector('button.teacher-chip') || this.$el;
+          const popoverEl = this.$refs.popoverOyna;
+          if (!el) return;
+          const rect = el.getBoundingClientRect();
+          const pastBosh = window.innerHeight - rect.bottom - 12;
+          const tepaBosh = rect.top - 12;
+          const yuqoriga = pastBosh < 270 && tepaBosh > pastBosh;
+          this.tepagaOchil = yuqoriga;
+          const kenglik = Math.min((popoverEl && popoverEl.offsetWidth) || 268, window.innerWidth - 20);
+          const left = Math.max(10, Math.min(rect.right - kenglik, window.innerWidth - kenglik - 10));
+          const maxH = Math.max(140, Math.min(320, yuqoriga ? tepaBosh : pastBosh));
+          this.posStyle = yuqoriga
+            ? {
+                left: Math.round(left) + 'px',
+                bottom: Math.round(Math.max(10, window.innerHeight - rect.top + 6)) + 'px',
+                top: 'auto',
+                maxHeight: Math.round(maxH) + 'px',
+              }
+            : {
+                left: Math.round(left) + 'px',
+                top: Math.round(Math.max(10, rect.bottom + 6)) + 'px',
+                bottom: 'auto',
+                maxHeight: Math.round(maxH) + 'px',
+              };
+        },
+        ochishYopish(tugmaEl) {
+          const holat = !this[ochiqKalit];
+          if (holat) {
+            this.joylash(tugmaEl);
+          } else {
+            this.tepagaOchil = false;
+          }
+          this[ochiqKalit] = holat;
+          if (holat) {
+            this.$nextTick(() => {
+              this.joylash(tugmaEl);
+              this.$refs.qidiruvInput?.focus();
+            });
+          }
+        },
+        yopish() {
+          this[ochiqKalit] = false;
+          this.tepagaOchil = false;
+        },
+        skrollYopish(e) {
+          if (!this[ochiqKalit]) return;
+          const maqsad = e?.target;
+          if (maqsad instanceof Element && maqsad.closest('.popover-fixed')) return;
+          this.yopish();
+        },
+      };
+    });
+    Alpine.data('jadvalQidiruv', () => ({
+      qidiruv: '',
+      mos(el) {
+        if (!this.qidiruv) return true;
+        return (el.dataset.nomi || '').toLowerCase().includes(this.qidiruv.toLowerCase());
+      },
+    }));
+    Alpine.data('amalMenyu', () => ({
+      ochiq: false,
+      tepagaOchil: false,
+      pos: { top: '0px', left: '0px' },
+      _tugma: null,
+      joylash(btn) {
+        const el = btn || this._tugma;
+        if (!el) return;
+        const menyu = this.$refs.menyuOyna;
+        const rect = el.getBoundingClientRect();
+        const menuW = Math.min((menyu && menyu.offsetWidth) || 240, window.innerWidth - 20);
+        const menuH = Math.min((menyu && menyu.offsetHeight) || 240, window.innerHeight - 20);
+        const l = Math.max(10, Math.min(rect.right - menuW, window.innerWidth - menuW - 10));
+        const pastBosh = window.innerHeight - rect.bottom - 10;
+        const tepaBosh = rect.top - 10;
+        const yuqoriga = pastBosh < menuH && tepaBosh > pastBosh;
+        this.tepagaOchil = yuqoriga;
+        const t = yuqoriga
+          ? Math.max(10, rect.top - menuH - 6)
+          : Math.max(10, Math.min(rect.bottom + 6, window.innerHeight - menuH - 10));
+        this.pos = { top: Math.round(t) + 'px', left: Math.round(l) + 'px' };
+      },
+      ochish(btn) {
+        if (this.ochiq) { this.yopish(); return; }
+        this._tugma = btn;
+        window.dispatchEvent(new CustomEvent('action-menu:yopish'));
+        this.joylash(btn);
+        this.ochiq = true;
+        this.$nextTick(() => {
+          if (this.ochiq) this.joylash(btn);
+        });
+      },
+      yopish() {
+        this.ochiq = false;
+        this.tepagaOchil = false;
+      },
+      skrollYopish(e) {
+        if (!this.ochiq) return;
+        const maqsad = e?.target;
+        if (maqsad instanceof Element && maqsad.closest('.action-menu-fixed')) return;
+        this.yopish();
+      },
+    }));
+  });
+
+  function showAppToast(matn, tur = 'success') {
+    const joy = document.getElementById('app-messages');
+    if (!joy || !matn) return;
+    let box = joy.querySelector('ul.messages');
+    if (!box) {
+      box = document.createElement('ul');
+      box.className = 'messages';
+      joy.appendChild(box);
+    }
+    const el = document.createElement('li');
+    el.className = tur;
+    const text = document.createElement('span');
+    text.className = 'msg-text';
+    text.textContent = matn;
+    el.appendChild(text);
+    box.appendChild(el);
+    setTimeout(() => {
+      el.classList.add('is-leaving');
+      setTimeout(() => el.remove(), 260);
+    }, 3500);
+  }
+  window.showAppToast = showAppToast;
+
+  function applyDynamicStyles(root) {
+    const scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('[data-bg]').forEach((el) => {
+      el.style.background = el.getAttribute('data-bg');
+    });
+    scope.querySelectorAll('[data-width]').forEach((el) => {
+      const w = Math.min(100, Math.max(0, Number(el.getAttribute('data-width')) || 0));
+      el.style.width = w + '%';
+    });
+  }
+  window.applyDynamicStyles = applyDynamicStyles;
+
+  function resetLoadingButtons() {
+    document.querySelectorAll('.is-loading').forEach((b) => {
+      b.classList.remove('is-loading');
+      b.removeAttribute('aria-busy');
+    });
+    document.querySelectorAll('form[data-modal-confirmed="true"]').forEach((f) => {
+      delete f.dataset.modalConfirmed;
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => applyDynamicStyles(document));
+  } else {
+    applyDynamicStyles(document);
+  }
+
+  let lastTableModalTrigger = null;
+  document.addEventListener('htmx:beforeRequest', (evt) => {
+    if (!document.querySelector('.table-modal-backdrop')) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body) {
+        lastTableModalTrigger = active;
+      } else if (evt.detail?.elt instanceof HTMLElement) {
+        lastTableModalTrigger = evt.detail.elt;
+      }
+    }
+  });
+  document.addEventListener('htmx:beforeSwap', (evt) => {
+    const target = evt.detail?.target;
+    if (!target) return;
+    const hadBackdrop = !!target.querySelector('.table-modal-backdrop');
+    const resp = evt.detail?.xhr?.responseText || '';
+    if (hadBackdrop && resp.includes('table-modal-backdrop')) {
+      target.dataset.modalRefresh = '1';
+    } else {
+      delete target.dataset.modalRefresh;
+    }
+  });
+  document.addEventListener('htmx:afterSwap', (evt) => {
+    const target = evt.detail?.target;
+    if (target?.dataset?.modalRefresh === '1') {
+      delete target.dataset.modalRefresh;
+      target.querySelectorAll('.table-modal-backdrop').forEach((el) => {
+        el.classList.add('is-panel-refresh');
+      });
+    }
+    applyDynamicStyles(document);
+  });
+  document.addEventListener('htmx:afterSettle', () => applyDynamicStyles(document));
+  document.addEventListener('htmx:afterRequest', () => resetLoadingButtons());
+  document.addEventListener('htmx:sendError', () => resetLoadingButtons());
+  document.addEventListener('htmx:responseError', (evt) => {
+    resetLoadingButtons();
+    const status = evt.detail?.xhr?.status;
+    const xabar = status === 403
+      ? "Ushbu amalni bajarishga ruxsat yo'q (403)."
+      : status === 429
+        ? "Juda ko'p so'rov yuborildi. Birozdan so'ng qayta urinib ko'ring."
+        : "Server bilan aloqa yoki ma'lumotni saqlashda xatolik yuz berdi.";
+    window.showAppToast?.(xabar, 'error');
+  });
+
+  const AppModal = {
+    lastTrigger: null,
+    closeTimer: null,
+    isOpen() {
+      const overlay = document.getElementById('app-global-modal');
+      return Boolean(overlay && !overlay.classList.contains('is-hidden') && !overlay.classList.contains('is-closing'));
+    },
+    open(opts) {
+      const overlay = document.getElementById('app-global-modal');
+      if (!overlay) return;
+      if (this.closeTimer) { clearTimeout(this.closeTimer); this.closeTimer = null; }
+      if (overlay.classList.contains('is-hidden') || overlay.classList.contains('is-closing')) {
+        this.lastTrigger = opts.triggerEl || document.activeElement;
+      }
+      const card = overlay.querySelector('.app-modal-card');
+      const iconEl = document.getElementById('app-modal-icon');
+      const titleEl = document.getElementById('app-modal-title');
+      const subEl = document.getElementById('app-modal-subtitle');
+      const bodyEl = document.getElementById('app-modal-body');
+      const footerEl = document.getElementById('app-modal-footer');
+      card.classList.toggle('app-modal-wide', Boolean(opts.wide));
+      const mType = opts.type || 'primary';
+      iconEl.className = 'app-modal-icon ' + (mType === 'danger' ? 'danger' : mType === 'warning' ? 'warning' : mType === 'success' ? 'success' : '');
+      iconEl.innerHTML = mType === 'danger'
+        ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
+        : mType === 'warning'
+          ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+          : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="9" x2="15" y2="9"/><line x1="9" y1="13" x2="15" y2="13"/></svg>';
+      titleEl.textContent = opts.title || "Ma'lumot";
+      subEl.textContent = opts.subtitle || '';
+      subEl.style.display = opts.subtitle ? 'block' : 'none';
+      bodyEl.innerHTML = '';
+      if (opts.message) {
+        const p = document.createElement('p');
+        p.className = 'modal-message-text';
+        p.textContent = opts.message;
+        bodyEl.appendChild(p);
+      }
+      if (opts.rows && opts.rows.length) {
+        const list = document.createElement('div');
+        list.className = 'modal-detail-list';
+        opts.rows.forEach((r) => {
+          if (!r || (!r.value && r.value !== 0)) return;
+          const row = document.createElement('div');
+          row.className = 'modal-detail-row';
+          const k = document.createElement('span');
+          k.className = 'modal-detail-key';
+          k.textContent = r.label;
+          const v = document.createElement('span');
+          v.className = 'modal-detail-val';
+          v.textContent = String(r.value);
+          row.appendChild(k);
+          row.appendChild(v);
+          list.appendChild(row);
+        });
+        bodyEl.appendChild(list);
+      }
+      footerEl.innerHTML = '';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn';
+      cancelBtn.textContent = opts.cancelText || 'Yopish';
+      cancelBtn.onclick = () => this.close();
+      footerEl.appendChild(cancelBtn);
+      (opts.links || []).forEach((lnk) => {
+        if (!lnk || !lnk.url) return;
+        const a = document.createElement('a');
+        a.className = 'btn ' + (lnk.primary ? 'btn-primary' : '');
+        a.setAttribute('href', lnk.url);
+        a.textContent = lnk.label;
+        footerEl.appendChild(a);
+      });
+      let confirmBtn = null;
+      if (opts.onConfirm) {
+        confirmBtn = document.createElement('button');
+        confirmBtn.type = 'button';
+        confirmBtn.className = 'btn ' + (mType === 'danger' ? 'btn-danger' : mType === 'success' ? 'btn-success' : 'btn-primary');
+        confirmBtn.textContent = opts.confirmText || 'Tasdiqlash';
+        confirmBtn.onclick = () => opts.onConfirm(confirmBtn);
+        footerEl.appendChild(confirmBtn);
+      }
+      overlay.classList.remove('is-closing', 'is-hidden');
+      document.body.style.overflow = 'hidden';
+      setTimeout(() => (confirmBtn || cancelBtn).focus(), 30);
+    },
+    _yakunlash() {
+      const overlay = document.getElementById('app-global-modal');
+      if (overlay) { overlay.classList.add('is-hidden'); overlay.classList.remove('is-closing'); }
+      document.body.style.overflow = '';
+      if (this.lastTrigger && typeof this.lastTrigger.focus === 'function' && document.contains(this.lastTrigger)) {
+        this.lastTrigger.focus();
+      }
+      this.lastTrigger = null;
+      this.closeTimer = null;
+    },
+    close() {
+      const overlay = document.getElementById('app-global-modal');
+      if (!overlay || overlay.classList.contains('is-hidden') || overlay.classList.contains('is-closing')) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { this._yakunlash(); return; }
+      overlay.classList.add('is-closing');
+      this.closeTimer = setTimeout(() => this._yakunlash(), 200);
+    },
+  };
+  window.AppModal = AppModal;
+
+  function _tableModalFokusiniTikla() {
+    if (!document.querySelector('.table-modal-backdrop') && lastTableModalTrigger) {
+      if (document.contains(lastTableModalTrigger)) lastTableModalTrigger.focus();
+      lastTableModalTrigger = null;
+    }
+  }
+  window.yopishTableModal = (target) => {
+    const el = typeof target === 'string' ? document.getElementById(target) : target;
+    if (!el) return;
+    const bd = el.classList.contains('table-modal-backdrop') ? el : el.querySelector('.table-modal-backdrop');
+    const box = bd ? bd.parentElement : el;
+    if (!bd || !box) { if (el) el.innerHTML = ''; _tableModalFokusiniTikla(); return; }
+    if (bd.classList.contains('is-closing')) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      box.innerHTML = ''; _tableModalFokusiniTikla(); return;
+    }
+    bd.classList.add('is-closing');
+    setTimeout(() => { if (box.contains(bd)) box.innerHTML = ''; _tableModalFokusiniTikla(); }, 200);
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (AppModal.isOpen()) { e.preventDefault(); AppModal.close(); return; }
+    if (document.querySelector('.popover-ochiq, .dropdown-ochiq')) return;
+    const backdrops = document.querySelectorAll('.table-modal-backdrop');
+    if (backdrops.length) { e.preventDefault(); window.yopishTableModal(backdrops[backdrops.length - 1]); }
+  });
+
+  document.addEventListener('click', (e) => {
+    const viewBtn = e.target.closest('[data-row-modal]');
+    if (!viewBtn) return;
+    window.dispatchEvent(new CustomEvent('action-menu:yopish'));
+    e.preventDefault();
+    e.stopPropagation();
+    const rows = (viewBtn.dataset.rowModal || '').split('||').map((part) => {
+      const idx = part.indexOf('::');
+      return idx === -1 ? null : { label: part.slice(0, idx).trim(), value: part.slice(idx + 2).trim() };
+    }).filter(Boolean);
+    const links = [];
+    if (viewBtn.dataset.modalUrl) links.push({ url: viewBtn.dataset.modalUrl, label: viewBtn.dataset.modalUrlLabel || 'Ochish', primary: true });
+    if (viewBtn.dataset.modalEditUrl) links.push({ url: viewBtn.dataset.modalEditUrl, label: viewBtn.dataset.modalEditLabel || 'Tahrirlash', primary: !viewBtn.dataset.modalUrl });
+    AppModal.open({
+      triggerEl: viewBtn,
+      title: viewBtn.dataset.modalTitle || "Batafsil ma'lumot",
+      subtitle: viewBtn.dataset.modalSubtitle || '',
+      rows,
+      links,
+      cancelText: 'Yopish',
+    });
+  }, true);
+
+  document.addEventListener('submit', (e) => {
+    const form = e.target instanceof HTMLFormElement ? e.target : null;
+    if (!form || !form.hasAttribute('data-modal-confirm')) return;
+    if (form.dataset.modalConfirmed === 'true') { delete form.dataset.modalConfirmed; return; }
+    window.dispatchEvent(new CustomEvent('action-menu:yopish'));
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const submitter = e.submitter || document.activeElement;
+    AppModal.open({
+      triggerEl: submitter instanceof HTMLElement ? submitter : null,
+      title: form.dataset.modalTitle || 'Amalni tasdiqlash',
+      subtitle: form.dataset.modalSubtitle || '',
+      message: form.dataset.modalConfirm || '',
+      type: form.dataset.modalType || 'primary',
+      cancelText: 'Bekor qilish',
+      confirmText: form.dataset.modalBtn || 'Tasdiqlash',
+      onConfirm(confirmBtn) {
+        form.dataset.modalConfirmed = 'true';
+        confirmBtn.classList.add('is-loading');
+        confirmBtn.setAttribute('aria-busy', 'true');
+        if (form.hasAttribute('hx-post') && window.htmx) {
+          AppModal.close();
+          window.htmx.trigger(form, 'submit');
+        } else {
+          delete form.dataset.modalConfirmed;
+          HTMLFormElement.prototype.submit.call(form);
+        }
+      },
+    });
+  }, true);
+
+  const yangilashFaylNomi = (input) => {
+    const wrap = input.closest('.file-picker');
+    const label = wrap && wrap.querySelector('.file-picker-name');
+    if (!wrap || !label) return;
+    const fayl = input.files && input.files[0];
+    label.textContent = fayl ? fayl.name : (label.dataset.empty || 'Fayl tanlanmagan');
+    wrap.classList.toggle('has-file', Boolean(fayl));
+  };
+  document.addEventListener('change', (e) => {
+    const input = e.target.closest('.file-picker input[type="file"]');
+    if (input) yangilashFaylNomi(input);
+  });
+</script>
 <script src="{% static 'web/js/alpine.min.js' %}" defer></script>
+<script src="{% static 'web/js/jonli.js' %}" defer></script>
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<div id="htmx-yuklanish" class="htmx-top-bar htmx-indicator" aria-hidden="true"></div>
+<div id="csrf-meta" data-csrf="{{ csrf_token }}" hidden></div>
 {% if user.is_authenticated %}{% include "web/parts/_navbar.html" %}{% endif %}
 {% if debug_rejim and request.session.dev_asl_foydalanuvchi %}{% include "web/parts/_test_rejimi.html" %}{% endif %}
 <div class="app">
-  {% include "web/parts/_messages.html" %}
+  <div id="app-messages" aria-live="polite">{% include "web/parts/_messages.html" %}</div>
   {% block content %}{% endblock %}
+</div>
+<div id="app-global-modal" class="app-modal-overlay is-hidden" onclick="if(event.target===this) AppModal.close()">
+  <div class="app-modal-card" role="dialog" aria-modal="true" aria-labelledby="app-modal-title">
+    <div class="app-modal-header">
+      <div class="app-modal-title-wrap">
+        <div id="app-modal-icon" class="app-modal-icon"></div>
+        <div>
+          <h3 id="app-modal-title" class="app-modal-title">Ma'lumot</h3>
+          <div id="app-modal-subtitle" class="app-modal-subtitle" style="display:none;"></div>
+        </div>
+      </div>
+      <button type="button" class="app-modal-close" onclick="AppModal.close()" aria-label="Yopish">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div id="app-modal-body" class="app-modal-body"></div>
+    <div id="app-modal-footer" class="app-modal-footer"></div>
+  </div>
 </div>
 </body>
 </html>

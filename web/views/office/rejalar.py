@@ -1,9 +1,10 @@
-"""O'quv reja screens: list, Excel import, detail (semestrovka) and edit."""
+"""O'quv reja screens: list, Excel import, detail (semestrovka), edit and delete."""
 
 import re
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -13,11 +14,11 @@ from django.views.generic import DetailView, FormView, ListView, UpdateView
 from accounts.models import Department
 from plans import dashboard, services
 from plans.importer import ImportNatija, ImportXato
-from plans.models import OquvReja
+from plans.models import DasturTopshirish, OquvReja, Yuklama
 from plans.services import SemestrTahrir, semestrovka_yangilash
 from plans.uploads import fayldan_import_qilish
 from web.forms.reja import RejaImportForm, RejaTahrirForm
-from web.mixins import OfficeAdminTalabMixin, office_admin_talab
+from web.mixins import OfficeAdminTalabMixin, office_admin_talab, xato_matni
 
 
 class RejaListView(OfficeAdminTalabMixin, ListView):
@@ -84,8 +85,10 @@ class RejaTahrirView(OfficeAdminTalabMixin, UpdateView):
     context_object_name = "reja"
 
     def form_valid(self, form: RejaTahrirForm) -> HttpResponse:
-        javob = super().form_valid(form)
-        services.guruhlarni_sinxronlash(self.object)
+        with transaction.atomic():
+            OquvReja.objects.select_for_update().filter(pk=self.object.pk).first()
+            javob = super().form_valid(form)
+            services.guruhlarni_sinxronlash(self.object)
         messages.success(self.request, "Reja saqlandi, guruhlar yangilandi.")
         return javob
 
@@ -93,35 +96,64 @@ class RejaTahrirView(OfficeAdminTalabMixin, UpdateView):
         return reverse("office:reja_detail", kwargs={"pk": self.object.pk})
 
 
-_FS_MARUZA = re.compile(r"^fs-(\d+)-maruza$")
+@require_POST
+@office_admin_talab
+def reja_ochirish(request: HttpRequest, pk: int) -> HttpResponse:
+    with transaction.atomic():
+        reja = get_object_or_404(OquvReja.objects.select_for_update(), pk=pk)
+        if Yuklama.objects.filter(fan_semestr__variant__fan__reja=reja).exists():
+            messages.error(
+                request,
+                f"{reja} rejasida taqsimlangan yuklamalar bor — "
+                "avval ularni bekor qiling.",
+            )
+            return redirect("office:reja_list")
+        if DasturTopshirish.objects.filter(variant__fan__reja=reja).exists():
+            messages.error(
+                request,
+                f"{reja} rejasida fan dasturi topshiriqlari mavjud — "
+                "avval ularni ko'rib chiqing.",
+            )
+            return redirect("office:reja_list")
+        nom = str(reja)
+        reja.delete()
+        services.keshni_tozala()
+    messages.success(request, f"{nom} o'chirildi.")
+    return redirect("office:reja_list")
+
+
+_FS_MAYDON = re.compile(r"^fs-(\d+)-(?:maruza|amaliyot|lab|seminar|kursishi)$")
 
 
 def _musbat_int(qiymat: str | None) -> int:
-    try:
-        return max(0, int(qiymat))
-    except (TypeError, ValueError):
-        return 0
+    if qiymat is None or qiymat.strip() == "":
+        raise ValidationError("Soat qiymati bo'sh bo'lishi mumkin emas.")
+    toza = qiymat.strip()
+    if not (toza.isascii() and toza.isdigit()):
+        raise ValidationError(
+            f"Noto'g'ri soat qiymati: '{qiymat}'. Manfiy bo'lmagan butun son kiriting."
+        )
+    return int(toza)
 
 
 def _tahrirlarni_oqish(post: object) -> list[SemestrTahrir]:
     """Collect one SemestrTahrir per fs-<pk>-* input group in the POST body."""
-    tahrirlar = []
+    pklar: dict[int, None] = {}
     for kalit in post:
-        mos = _FS_MARUZA.match(kalit)
-        if mos is None:
-            continue
-        pk = int(mos.group(1))
-        tahrirlar.append(
-            SemestrTahrir(
-                fan_semestr_id=pk,
-                maruza_soat=_musbat_int(post.get(f"fs-{pk}-maruza")),
-                amaliyot_soat=_musbat_int(post.get(f"fs-{pk}-amaliyot")),
-                laboratoriya_soat=_musbat_int(post.get(f"fs-{pk}-lab")),
-                seminar_soat=_musbat_int(post.get(f"fs-{pk}-seminar")),
-                kurs_ishi_bor=post.get(f"fs-{pk}-kursishi") == "on",
-            )
+        mos = _FS_MAYDON.match(kalit)
+        if mos is not None:
+            pklar.setdefault(int(mos.group(1)), None)
+    return [
+        SemestrTahrir(
+            fan_semestr_id=pk,
+            maruza_soat=_musbat_int(post.get(f"fs-{pk}-maruza")),
+            amaliyot_soat=_musbat_int(post.get(f"fs-{pk}-amaliyot")),
+            laboratoriya_soat=_musbat_int(post.get(f"fs-{pk}-lab")),
+            seminar_soat=_musbat_int(post.get(f"fs-{pk}-seminar")),
+            kurs_ishi_bor=post.get(f"fs-{pk}-kursishi") == "on",
         )
-    return tahrirlar
+        for pk in pklar
+    ]
 
 
 @require_POST
@@ -129,9 +161,12 @@ def _tahrirlarni_oqish(post: object) -> list[SemestrTahrir]:
 def semestrovka_saqlash(request: HttpRequest, pk: int) -> HttpResponse:
     reja = get_object_or_404(OquvReja, pk=pk)
     try:
-        semestrovka_yangilash(reja, _tahrirlarni_oqish(request.POST))
+        tahrirlar = _tahrirlarni_oqish(request.POST)
+        with transaction.atomic():
+            reja = get_object_or_404(OquvReja.objects.select_for_update(), pk=pk)
+            semestrovka_yangilash(reja, tahrirlar)
     except ValidationError as xato:
-        messages.error(request, " ".join(xato.messages))
+        messages.error(request, xato_matni(xato))
     else:
         messages.success(request, "Semestrovka saqlandi.")
     manzil = reverse("office:reja_detail", kwargs={"pk": reja.pk})

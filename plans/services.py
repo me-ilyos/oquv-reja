@@ -1,10 +1,12 @@
 """Demand, allocation and workload calculations over the plans schema."""
 
+import sys
 from dataclasses import dataclass
 
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.db.models import Sum
+from django.db import connection, transaction
+from django.db.models import Q, Sum
 
 from accounts.models import Department, OqituvchiProfil
 from plans.managers import FanSemestrQuerySet
@@ -20,6 +22,26 @@ from plans.models import (
     SoatTuri,
     Yuklama,
 )
+
+JONLI_KESH_KALITI = "jonli_holat_versiyasi"
+JONLI_EPOCH_KALITI = "jonli_holat_epoch"
+
+
+def _keshni_darhol_tozala() -> None:
+    if not cache.add(JONLI_EPOCH_KALITI, 1, timeout=None):
+        try:
+            cache.incr(JONLI_EPOCH_KALITI)
+        except ValueError:
+            cache.set(JONLI_EPOCH_KALITI, 1, timeout=None)
+    cache.delete(JONLI_KESH_KALITI)
+
+
+def keshni_tozala(**_kwargs: object) -> None:
+    """Bump epoch and invalidate live-polling version hash after commit."""
+    if connection.in_atomic_block and "test" not in sys.argv:
+        transaction.on_commit(_keshni_darhol_tozala)
+        return
+    _keshni_darhol_tozala()
 
 
 @dataclass(frozen=True)
@@ -66,6 +88,7 @@ def guruhlarni_sinxronlash(reja: OquvReja) -> list[Guruh]:
             defaults={"nomi": f"{prefiks}-{reja.boshlanish_yili}-{raqam}"},
         )
     reja.guruhlar.filter(raqam__gt=soni, yuklamalar__isnull=True).delete()
+    keshni_tozala()
     return list(reja.guruhlar.all())
 
 
@@ -153,12 +176,23 @@ def oqituvchi_yillik_yuklamasi(oqituvchi: OqituvchiProfil, akademik_yil: int) ->
 
 
 def yuklama_kamomadi(
-    akademik_yil: int, *, kafedra: Department | None = None
+    akademik_yil: int, *, kafedra: Department | None = None, q: str = ""
 ) -> list[YuklamaHolati]:
     """Every teacher's annual hours vs min_soat; zero-hour teachers included."""
-    oqituvchilar = OqituvchiProfil.objects.select_related("foydalanuvchi", "turi")
+    oqituvchilar = OqituvchiProfil.objects.select_related(
+        "foydalanuvchi", "turi", "kafedra"
+    )
     if kafedra is not None:
         oqituvchilar = oqituvchilar.filter(kafedra=kafedra)
+    qidiruv = q.strip()
+    if qidiruv:
+        oqituvchilar = oqituvchilar.filter(
+            Q(foydalanuvchi__first_name__icontains=qidiruv)
+            | Q(foydalanuvchi__last_name__icontains=qidiruv)
+            | Q(foydalanuvchi__telefon__icontains=qidiruv)
+            | Q(kafedra__nomi__icontains=qidiruv)
+            | Q(turi__nomi__icontains=qidiruv)
+        )
     soatlar = dict(
         Yuklama.objects.akademik_yilda(akademik_yil)
         .values_list("oqituvchi_id")
@@ -212,6 +246,7 @@ def semestrovka_yangilash(reja: OquvReja, tahrirlar: list[SemestrTahrir]) -> Non
         if fs is None:
             raise ValidationError("Semestr bu rejaga tegishli emas.")
         _semestrni_tahrirlash(fs, tahrir)
+    keshni_tozala()
 
 
 def _semestrni_tahrirlash(fs: FanSemestr, tahrir: SemestrTahrir) -> None:
@@ -253,6 +288,7 @@ def variantni_tanlash(fan: Fan, variant: FanVariant) -> None:
         raise ValidationError("Variant boshqa fanga tegishli.")
     fan.tanlangan_variant = variant
     fan.save(update_fields=["tanlangan_variant"])
+    keshni_tozala()
 
 
 def kafedraga_biriktirish(variant: FanVariant, kafedra: Department | None) -> None:
@@ -265,3 +301,119 @@ def kafedraga_biriktirish(variant: FanVariant, kafedra: Department | None) -> No
             raise ValidationError("Fanda yuklamalar bor — avval ularni bekor qiling.")
     variant.kafedra = kafedra
     variant.save(update_fields=["kafedra"])
+    keshni_tozala()
+
+
+@transaction.atomic
+def kafedraga_ommaviy_biriktirish(
+    variant_idlar: list[int], kafedra: Department | None
+) -> int:
+    """Assign (or clear) one department across multiple selected FanVariant rows."""
+    noyob_idlar = sorted(set(variant_idlar))
+    if not noyob_idlar:
+        return 0
+    fan_ids = sorted(
+        set(
+            FanVariant.objects.filter(pk__in=noyob_idlar).values_list(
+                "fan_id", flat=True
+            )
+        )
+    )
+    list(Fan.objects.select_for_update().filter(pk__in=fan_ids).order_by("pk"))
+    variantlar = list(
+        FanVariant.objects.select_for_update()
+        .select_related("fan")
+        .filter(pk__in=noyob_idlar)
+        .order_by("pk")
+    )
+    if len(variantlar) != len(noyob_idlar):
+        raise ValidationError("Tanlangan fanlarning ayrimlari topilmadi.")
+    return _ommaviy_biriktirish_qolla(variantlar, noyob_idlar, kafedra)
+
+
+def _ommaviy_biriktirish_qolla(
+    variantlar: list[FanVariant], noyob_idlar: list[int], kafedra: Department | None
+) -> int:
+    band_variantlar = set(
+        Yuklama.objects.filter(fan_semestr__variant_id__in=noyob_idlar).values_list(
+            "fan_semestr__variant_id", flat=True
+        )
+    )
+    yangi_kaf_id = kafedra.pk if kafedra else None
+    yangilanadigan: list[FanVariant] = []
+    for variant in variantlar:
+        if variant.fan.tanlangan_variant_id != variant.pk:
+            raise ValidationError("Tanlangan fanlar orasida varianti tanlanmagani bor.")
+        if (
+            variant.kafedra_id is not None
+            and variant.kafedra_id != yangi_kaf_id
+            and variant.pk in band_variantlar
+        ):
+            raise ValidationError(
+                f"«{variant.nomi}» fanida yuklamalar bor — avval bekor qiling."
+            )
+        if variant.kafedra_id != yangi_kaf_id:
+            variant.kafedra = kafedra
+            yangilanadigan.append(variant)
+    if yangilanadigan:
+        FanVariant.objects.bulk_update(yangilanadigan, ["kafedra"])
+        keshni_tozala()
+    return len(yangilanadigan)
+
+
+def _bosh_guruhlar_tanlash(
+    fs: FanSemestr, tur: str, reja_guruhlar: list[Guruh]
+) -> list[Guruh]:
+    band_guruh_idlar = set(
+        Yuklama.objects.select_for_update()
+        .filter(fan_semestr=fs, tur=tur)
+        .values_list("guruh_id", flat=True)
+    )
+    bosh_guruhlar = [g for g in reja_guruhlar if g.pk not in band_guruh_idlar]
+    if not bosh_guruhlar:
+        raise ValidationError("Barcha guruhlar allaqachon taqsimlangan.")
+    return bosh_guruhlar
+
+
+def _guruh_yuklamalarini_yarat(
+    fs: FanSemestr, oqituvchi: OqituvchiProfil, tur: str, bosh_guruhlar: list[Guruh]
+) -> list[Yuklama]:
+    namuna = Yuklama(
+        fan_semestr=fs, tur=tur, oqituvchi=oqituvchi, guruh=bosh_guruhlar[0]
+    )
+    namuna.full_clean()
+    soat = namuna.hisoblangan_soat()
+    yangi_yuklamalar = [
+        Yuklama(
+            fan_semestr=fs,
+            tur=tur,
+            oqituvchi=oqituvchi,
+            guruh=guruh,
+            soat=soat,
+        )
+        for guruh in bosh_guruhlar
+    ]
+    Yuklama.objects.bulk_create(yangi_yuklamalar)
+    keshni_tozala()
+    return yangi_yuklamalar
+
+
+@transaction.atomic
+def guruhlarga_ommaviy_taqsimlash(
+    fs: FanSemestr, oqituvchi: OqituvchiProfil, tur: str
+) -> list[Yuklama]:
+    """Assign `oqituvchi` to all unassigned groups of `fs` for `tur`."""
+    if not tur or tur not in PER_GURUH_TURLAR:
+        raise ValidationError("O'qituvchi yoki mashg'ulot turi tanlanmadi.")
+    if not oqituvchi.foydalanuvchi.is_active:
+        raise ValidationError("Faolsizlantirilgan o'qituvchiga yuklama berilmaydi.")
+    fs = (
+        FanSemestr.objects.select_for_update()
+        .select_related("variant__fan__reja", "variant__kafedra")
+        .get(pk=fs.pk)
+    )
+    reja_guruhlar = list(
+        fs.variant.fan.reja.guruhlar.select_for_update().order_by("raqam")
+    )
+    bosh_guruhlar = _bosh_guruhlar_tanlash(fs, tur, reja_guruhlar)
+    return _guruh_yuklamalarini_yarat(fs, oqituvchi, tur, bosh_guruhlar)

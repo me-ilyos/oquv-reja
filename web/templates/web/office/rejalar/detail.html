@@ -16,6 +16,15 @@
     <button type="button" class="chip-btn" :class="tab === 'semestr' && 'active'" @click="tab = 'semestr'">Semestr bo'yicha</button>
     <button type="button" class="chip-btn" :class="tab === 'semestrovka' && 'active'" @click="tab = 'semestrovka'">Semestrovka</button>
     <a class="btn btn-primary" href="{% url 'office:reja_tahrir' reja.pk %}">Tahrirlash</a>
+    <form method="post" action="{% url 'office:reja_ochirish' reja.pk %}" style="display:inline"
+          data-modal-title="O'quv rejani o'chirish"
+          data-modal-subtitle="{{ reja }}"
+          data-modal-confirm="{{ reja }} o'quv rejasini butunlay o'chirasizmi? Bu amalni orqaga qaytarib bo'lmaydi."
+          data-modal-type="danger"
+          data-modal-btn="Ha, o'chirish">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-ghost-danger">O'chirish</button>
+    </form>
   </div>
 </div>
 

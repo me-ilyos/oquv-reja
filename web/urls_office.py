@@ -3,6 +3,7 @@ from django.urls import path
 from web.views.office.dashboard import (
     DashboardView,
     kafedra_biriktirish,
+    ommaviy_kafedra_biriktirish,
     variant_tanlash,
 )
 from web.views.office.dastur import (
@@ -30,17 +31,34 @@ from web.views.office.rejalar import (
     RejaImportView,
     RejaListView,
     RejaTahrirView,
+    reja_ochirish,
     semestrovka_saqlash,
+)
+from web.views.office.sozlamalar import (
+    LavozimTahrirView,
+    LavozimYangiView,
+    SozlamalarView,
+    YonalishTahrirView,
+    YonalishYangiView,
+    lavozim_ochirish,
+    universitet_saqlash,
+    yonalish_ochirish,
 )
 
 urlpatterns = [
     path("", DashboardView.as_view(), name="dashboard"),
     path("fan/<int:pk>/variant/", variant_tanlash, name="variant_tanlash"),
     path("variant/<int:pk>/kafedra/", kafedra_biriktirish, name="kafedra_biriktirish"),
+    path(
+        "variantlar/ommaviy-kafedra/",
+        ommaviy_kafedra_biriktirish,
+        name="ommaviy_kafedra_biriktirish",
+    ),
     path("rejalar/", RejaListView.as_view(), name="reja_list"),
     path("rejalar/yangi/", RejaImportView.as_view(), name="reja_yangi"),
     path("rejalar/<int:pk>/", RejaDetailView.as_view(), name="reja_detail"),
     path("rejalar/<int:pk>/tahrir/", RejaTahrirView.as_view(), name="reja_tahrir"),
+    path("rejalar/<int:pk>/ochirish/", reja_ochirish, name="reja_ochirish"),
     path(
         "rejalar/<int:pk>/semestrovka/",
         semestrovka_saqlash,
@@ -69,5 +87,41 @@ urlpatterns = [
     ),
     path(
         "oqituvchilar/<int:pk>/ochirish/", oqituvchi_ochirish, name="oqituvchi_ochirish"
+    ),
+    path("sozlamalar/", SozlamalarView.as_view(), name="sozlamalar"),
+    path(
+        "sozlamalar/universitet/",
+        universitet_saqlash,
+        name="universitet_saqlash",
+    ),
+    path(
+        "sozlamalar/lavozimlar/yangi/",
+        LavozimYangiView.as_view(),
+        name="lavozim_yangi",
+    ),
+    path(
+        "sozlamalar/lavozimlar/<int:pk>/tahrir/",
+        LavozimTahrirView.as_view(),
+        name="lavozim_tahrir",
+    ),
+    path(
+        "sozlamalar/lavozimlar/<int:pk>/ochirish/",
+        lavozim_ochirish,
+        name="lavozim_ochirish",
+    ),
+    path(
+        "sozlamalar/yonalishlar/yangi/",
+        YonalishYangiView.as_view(),
+        name="yonalish_yangi",
+    ),
+    path(
+        "sozlamalar/yonalishlar/<int:pk>/tahrir/",
+        YonalishTahrirView.as_view(),
+        name="yonalish_tahrir",
+    ),
+    path(
+        "sozlamalar/yonalishlar/<int:pk>/ochirish/",
+        yonalish_ochirish,
+        name="yonalish_ochirish",
     ),
 ]

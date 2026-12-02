@@ -1,6 +1,6 @@
 {% load ui %}
 {% with t=satr.turlar|kalit:tur %}
-<td class="sem-cell">
+<td class="sem-cell"{% if label %} data-label="{{ label }}"{% endif %}>
   {% if t %}
   {% if t.talab_soat == None %}
   <div class="sem-fill" style="background:var(--unassigned-soft);color:var(--unassigned);" title="Talabalar yoki guruhlar soni kiritilmagan">?</div>
