@@ -3,6 +3,11 @@
 from django import forms
 
 from plans.models import OquvReja
+from plans.services import (
+    eng_katta_band_guruh,
+    eng_kop_kurs_ishi_talabasi,
+    reja_qulflanganmi,
+)
 from plans.uploads import YuklashParametrlari
 
 
@@ -60,3 +65,42 @@ class RejaTahrirForm(forms.ModelForm):
             "guruhlar_soni": "Guruhlar soni",
             "guruh_prefiksi": "Guruh prefiksi",
         }
+
+    def clean_talabalar_soni(self) -> int | None:
+        soni = self.cleaned_data.get("talabalar_soni")
+        if soni is not None and soni < 1:
+            raise forms.ValidationError("Talabalar soni kamida 1 bo'lishi kerak.")
+        if self.instance.pk:
+            eng_kop = eng_kop_kurs_ishi_talabasi(self.instance)
+            if eng_kop and (soni is None or soni < eng_kop):
+                raise forms.ValidationError(
+                    f"Kurs ishiga allaqachon {eng_kop} ta talaba taqsimlangan."
+                )
+        return soni
+
+    def clean_guruhlar_soni(self) -> int | None:
+        soni = self.cleaned_data.get("guruhlar_soni")
+        if soni is not None and soni < 1:
+            raise forms.ValidationError("Guruhlar soni kamida 1 bo'lishi kerak.")
+        if self.instance.pk:
+            eng_katta = eng_katta_band_guruh(self.instance)
+            if eng_katta and (soni is None or soni < eng_katta):
+                raise forms.ValidationError(
+                    f"{eng_katta}-guruhga allaqachon o'qituvchi "
+                    "yuklamasi biriktirilgan."
+                )
+        return soni
+
+    def clean(self) -> dict[str, object]:
+        cleaned = super().clean()
+        if self.instance.pk and (
+            cleaned.get("talabalar_soni") != self.instance.talabalar_soni
+            or cleaned.get("guruhlar_soni") != self.instance.guruhlar_soni
+        ):
+            if reja_qulflanganmi(self.instance):
+                raise forms.ValidationError(
+                    "Ushbu o'quv reja bo'yicha kafedra yuklamasi qulflangan — "
+                    "talabalar yoki guruhlar sonini o'zgartirishdan oldin "
+                    "tasdiqni qaytaring."
+                )
+        return cleaned

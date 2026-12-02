@@ -2,6 +2,7 @@
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import ProtectedError
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -11,10 +12,17 @@ from django.views.generic import CreateView, TemplateView, UpdateView
 
 from accounts.models import Department, OqituvchiProfil
 from accounts.services import mudir_tayinlash
-from plans import dashboard
+from plans import dashboard, services
+from plans.audit import audit_yoz
+from plans.bildirishnoma import kafedra_javobi_xabari
+from plans.dashboard import yilni_tanlash
+from plans.models import AuditAmali
 from web.forms.kafedra import KafedraForm
-from web.mixins import OfficeAdminTalabMixin, office_admin_talab
-from web.views.office.dashboard import yilni_tanlash
+from web.mixins import (
+    OfficeAdminTalabMixin,
+    office_admin_talab,
+    xato_matni,
+)
 
 
 class KafedraListView(OfficeAdminTalabMixin, TemplateView):
@@ -78,7 +86,22 @@ def kafedra_mudir(request: HttpRequest, pk: int) -> HttpResponse:
     profil_id = request.POST.get("profil") or None
     profil = get_object_or_404(OqituvchiProfil, pk=profil_id) if profil_id else None
     try:
-        mudir_tayinlash(kafedra, profil)
+        with transaction.atomic():
+            mudir_tayinlash(kafedra, profil)
+            if profil is None:
+                audit_yoz(
+                    AuditAmali.TAHRIRLANDI,
+                    f"{kafedra.nomi}: kafedra mudiri bekor qilindi.",
+                    obyekt=kafedra,
+                    request=request,
+                )
+            else:
+                audit_yoz(
+                    AuditAmali.TAHRIRLANDI,
+                    f"{kafedra.nomi}: {profil} kafedra mudiri etib tayinlandi.",
+                    obyekt=kafedra,
+                    request=request,
+                )
         if profil is None:
             messages.success(request, f"{kafedra.nomi}: mudir bekor qilindi.")
         else:
@@ -86,5 +109,57 @@ def kafedra_mudir(request: HttpRequest, pk: int) -> HttpResponse:
                 request, f"{kafedra.nomi}: {profil} mudir etib tayinlandi."
             )
     except ValidationError as xato:
-        messages.error(request, " ".join(xato.messages))
+        messages.error(request, xato_matni(xato))
+    _, yil = yilni_tanlash(request.POST.get("yil"))
+    if yil:
+        return redirect(f"{reverse_lazy('office:kafedra_list')}?yil={yil}")
     return redirect("office:kafedra_list")
+
+
+@require_POST
+@office_admin_talab
+def kafedra_yuklama_tasdiqlash(request: HttpRequest, pk: int) -> HttpResponse:
+    kafedra = get_object_or_404(Department, pk=pk)
+    _, yil = yilni_tanlash(request.POST.get("yil"))
+    yil = yil or dashboard.joriy_akademik_yil()
+    izoh = request.POST.get("izoh", "").strip()
+    try:
+        with transaction.atomic():
+            tasdiq = services.yuklamani_tasdiqlash(kafedra, yil, request.user, izoh)
+            audit_yoz(
+                AuditAmali.TASDIQLANDI,
+                f"{kafedra.nomi}: {yil}/{yil + 1} yuklamasi tasdiqlandi va qulflandi.",
+                model_nomi="KafedraYuklamaTasdiq",
+                obyekt_id=tasdiq.pk,
+                request=request,
+            )
+            kafedra_javobi_xabari(kafedra, yil, tasdiq)
+        messages.success(request, f"{kafedra.nomi} yuklamasi tasdiqlandi.")
+    except ValidationError as xato:
+        messages.error(request, xato_matni(xato))
+    return redirect(f"{reverse_lazy('office:kafedra_list')}?yil={yil}")
+
+
+@require_POST
+@office_admin_talab
+def kafedra_yuklama_qaytarish(request: HttpRequest, pk: int) -> HttpResponse:
+    kafedra = get_object_or_404(Department, pk=pk)
+    _, yil = yilni_tanlash(request.POST.get("yil"))
+    yil = yil or dashboard.joriy_akademik_yil()
+    izoh = request.POST.get("izoh", "").strip()
+    try:
+        with transaction.atomic():
+            tasdiq = services.yuklamani_qaytarish(kafedra, yil, request.user, izoh)
+            sabab = izoh or "Izohsiz"
+            audit_yoz(
+                AuditAmali.QAYTARILDI,
+                f"{kafedra.nomi}: {yil}/{yil + 1} yuklamasi qaytarildi. Sabab: {sabab}",
+                model_nomi="KafedraYuklamaTasdiq",
+                obyekt_id=tasdiq.pk,
+                request=request,
+            )
+            kafedra_javobi_xabari(kafedra, yil, tasdiq)
+        messages.warning(request, f"{kafedra.nomi} yuklamasi qaytarildi.")
+    except ValidationError as xato:
+        messages.error(request, xato_matni(xato))
+    return redirect(f"{reverse_lazy('office:kafedra_list')}?yil={yil}")

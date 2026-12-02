@@ -36,6 +36,7 @@
           <th class="num">Biriktirilgan soat</th>
           <th class="num">Taqsimlangan soat</th>
           <th style="min-width:120px;">Qamrov</th>
+          <th>Holat</th>
           <th></th>
         </tr>
       </thead>
@@ -57,6 +58,7 @@
             <form method="post" action="{% url 'office:kafedra_mudir' q.kafedra.pk %}">
               {% csrf_token %}
               <input type="hidden" name="profil" value="{{ profil.pk }}">
+              <input type="hidden" name="yil" value="{{ yil }}">
               <button type="submit" class="opt"><span class="avatar">{{ profil|stringformat:"s"|bosh_harflar }}</span>{{ profil }}</button>
             </form>
             {% empty %}
@@ -66,6 +68,7 @@
             <form method="post" action="{% url 'office:kafedra_mudir' q.kafedra.pk %}">
               {% csrf_token %}
               <input type="hidden" name="profil" value="">
+              <input type="hidden" name="yil" value="{{ yil }}">
               <button type="submit" class="opt clear">Mudirni bekor qilish</button>
             </form>
             {% endif %}
@@ -79,7 +82,32 @@
           <div class="progress" title="{{ f }}%"><div class="fill {% if f < 100 %}warn{% endif %}" style="width:{{ f }}%;"></div></div>
           {% endwith %}
         </td>
+        <td data-label="Holat">
+          {% if q.tasdiq and q.tasdiq.holat == "TASDIQLANGAN" %}
+            <span class="tag tag-mand">Tasdiqlangan</span>
+          {% elif q.tasdiq and q.tasdiq.holat == "TASDIQDA" %}
+            <span class="tag tag-elec">Tasdiqda</span>
+          {% elif q.tasdiq and q.tasdiq.holat == "QAYTARILGAN" %}
+            <span class="tag tag-rad">Qaytarilgan</span>
+          {% else %}
+            <span class="tag tag-draft">Qoralama</span>
+          {% endif %}
+        </td>
         <td style="white-space:nowrap;">
+          {% if q.tasdiq and q.tasdiq.holat == "TASDIQDA" %}
+          <form method="post" action="{% url 'office:kafedra_tasdiqlash' q.kafedra.pk %}" style="display:inline">
+            {% csrf_token %}
+            <input type="hidden" name="yil" value="{{ yil }}">
+            <button type="submit" class="btn btn-sm">Tasdiqlash</button>
+          </form>
+          {% endif %}
+          {% if q.tasdiq and q.tasdiq.holat in "TASDIQDA,TASDIQLANGAN" %}
+          <form method="post" action="{% url 'office:kafedra_qaytarish' q.kafedra.pk %}" style="display:inline">
+            {% csrf_token %}
+            <input type="hidden" name="yil" value="{{ yil }}">
+            <button type="submit" class="btn btn-sm">Qaytarish</button>
+          </form>
+          {% endif %}
           <a class="btn" href="{% url 'office:kafedra_tahrir' q.kafedra.pk %}">Tahrirlash</a>
           <form method="post" action="{% url 'office:kafedra_ochirish' q.kafedra.pk %}" style="display:inline" onsubmit="return confirm('{{ q.kafedra.nomi }} kafedrasini o\'chirasizmi?');">
             {% csrf_token %}
@@ -88,7 +116,7 @@
         </td>
       </tr>
       {% empty %}
-      <tr><td colspan="7"><div class="empty-state">Kafedralar hali yaratilmagan.</div></td></tr>
+      <tr><td colspan="8"><div class="empty-state">Kafedralar hali yaratilmagan.</div></td></tr>
       {% endfor %}
     </tbody>
   </table>

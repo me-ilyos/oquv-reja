@@ -1,19 +1,22 @@
 """AOH review of submitted O'quv Dastur files: list, accept, decline, open."""
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import FileResponse, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_POST
 from django.views.generic import ListView
 
+from plans.audit import audit_yoz
+from plans.bildirishnoma import dastur_korildi_xabari
 from plans.dastur.topshirish import (
     dastur_qabul_qilish,
     dastur_rad_etish,
     joriy_topshirishlar,
 )
-from plans.models import DasturTopshirish, FanVariant
+from plans.models import AuditAmali, DasturTopshirish, FanVariant
 from web.forms.dastur import DasturRadEtishForm
-from web.mixins import OfficeAdminTalabMixin, office_admin_talab
+from web.mixins import OfficeAdminTalabMixin, office_admin_talab, xato_matni
 
 
 class DasturTopshirishlarView(OfficeAdminTalabMixin, ListView):
@@ -65,22 +68,53 @@ def _javob(
 @require_POST
 @office_admin_talab
 def dastur_qabul(request: HttpRequest, pk: int) -> HttpResponse:
-    topshirish = get_object_or_404(DasturTopshirish, pk=pk)
-    dastur_qabul_qilish(topshirish, request.user)
-    return _javob(request, topshirish.variant)
+    topshirish = get_object_or_404(
+        DasturTopshirish.objects.select_related(
+            "variant__fan__reja", "variant__kafedra", "oqituvchi__foydalanuvchi"
+        ),
+        pk=pk,
+    )
+    xato = None
+    try:
+        with transaction.atomic():
+            dastur_qabul_qilish(topshirish, request.user)
+            audit_yoz(
+                AuditAmali.TASDIQLANDI,
+                f"Fan dasturi qabul qilindi: {topshirish.variant.nomi}.",
+                obyekt=topshirish,
+                request=request,
+            )
+            dastur_korildi_xabari(topshirish)
+    except ValidationError as e:
+        xato = xato_matni(e)
+    return _javob(request, topshirish.variant, xato=xato)
 
 
 @require_POST
 @office_admin_talab
 def dastur_rad(request: HttpRequest, pk: int) -> HttpResponse:
-    topshirish = get_object_or_404(DasturTopshirish, pk=pk)
+    topshirish = get_object_or_404(
+        DasturTopshirish.objects.select_related(
+            "variant__fan__reja", "variant__kafedra", "oqituvchi__foydalanuvchi"
+        ),
+        pk=pk,
+    )
     form = DasturRadEtishForm(request.POST)
     xato = None
     if form.is_valid():
         try:
-            dastur_rad_etish(topshirish, request.user, form.cleaned_data["izoh"])
+            izoh = form.cleaned_data["izoh"]
+            with transaction.atomic():
+                dastur_rad_etish(topshirish, request.user, izoh)
+                audit_yoz(
+                    AuditAmali.QAYTARILDI,
+                    f"Fan dasturi rad etildi: {topshirish.variant.nomi}. Sabab: {izoh}",
+                    obyekt=topshirish,
+                    request=request,
+                )
+                dastur_korildi_xabari(topshirish)
         except ValidationError as e:
-            xato = " ".join(e.messages)
+            xato = xato_matni(e)
     else:
         xato = " ".join(x for xs in form.errors.values() for x in xs)
     return _javob(request, topshirish.variant, xato=xato)

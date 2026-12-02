@@ -1,6 +1,6 @@
 from django.urls import path
 
-from web.views.kafedra.dashboard import KafedraDashboardView
+from web.views.kafedra.dashboard import KafedraDashboardView, tasdiqqa_yuborish_view
 from web.views.kafedra.hisobot import HisobotView
 from web.views.kafedra.oqituvchilar import (
     KafedraOqituvchiListView,
@@ -15,6 +15,7 @@ from web.views.kafedra.yuklama import (
 
 urlpatterns = [
     path("", KafedraDashboardView.as_view(), name="dashboard"),
+    path("tasdiqqa-yuborish/", tasdiqqa_yuborish_view, name="tasdiqqa_yuborish"),
     path(
         "fan-semestr/<int:pk>/panel/",
         TaqsimotPanelView.as_view(),

@@ -4,6 +4,7 @@ import re
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -12,12 +13,13 @@ from django.views.generic import DetailView, FormView, ListView, UpdateView
 
 from accounts.models import Department
 from plans import dashboard, services
+from plans.audit import audit_yoz
 from plans.importer import ImportNatija, ImportXato
-from plans.models import OquvReja
+from plans.models import AuditAmali, OquvReja
 from plans.services import SemestrTahrir, semestrovka_yangilash
 from plans.uploads import fayldan_import_qilish
 from web.forms.reja import RejaImportForm, RejaTahrirForm
-from web.mixins import OfficeAdminTalabMixin, office_admin_talab
+from web.mixins import OfficeAdminTalabMixin, office_admin_talab, xato_matni
 
 
 class RejaListView(OfficeAdminTalabMixin, ListView):
@@ -32,9 +34,20 @@ class RejaImportView(OfficeAdminTalabMixin, FormView):
 
     def form_valid(self, form: RejaImportForm) -> HttpResponse:
         try:
-            natija = fayldan_import_qilish(
-                form.cleaned_data["fayl"], form.parametrlar()
-            )
+            with transaction.atomic():
+                natija = fayldan_import_qilish(
+                    form.cleaned_data["fayl"], form.parametrlar()
+                )
+                amal = (
+                    AuditAmali.YARATILDI if natija.yaratildi else AuditAmali.TAHRIRLANDI
+                )
+                audit_yoz(
+                    amal,
+                    f"O'quv reja import qilindi: {natija.reja} "
+                    f"({natija.fan_soni} fan).",
+                    obyekt=natija.reja,
+                    request=self.request,
+                )
         except ImportXato as xato:
             form.add_error(None, str(xato))
             return self.form_invalid(form)
@@ -84,8 +97,15 @@ class RejaTahrirView(OfficeAdminTalabMixin, UpdateView):
     context_object_name = "reja"
 
     def form_valid(self, form: RejaTahrirForm) -> HttpResponse:
-        javob = super().form_valid(form)
-        services.guruhlarni_sinxronlash(self.object)
+        with transaction.atomic():
+            javob = super().form_valid(form)
+            services.guruhlarni_sinxronlash(self.object)
+            audit_yoz(
+                AuditAmali.TAHRIRLANDI,
+                f"O'quv reja ma'lumotlari tahrirlandi: {self.object}.",
+                obyekt=self.object,
+                request=self.request,
+            )
         messages.success(self.request, "Reja saqlandi, guruhlar yangilandi.")
         return javob
 
@@ -129,9 +149,18 @@ def _tahrirlarni_oqish(post: object) -> list[SemestrTahrir]:
 def semestrovka_saqlash(request: HttpRequest, pk: int) -> HttpResponse:
     reja = get_object_or_404(OquvReja, pk=pk)
     try:
-        semestrovka_yangilash(reja, _tahrirlarni_oqish(request.POST))
+        tahrirlar = _tahrirlarni_oqish(request.POST)
+        with transaction.atomic():
+            reja = get_object_or_404(OquvReja.objects.select_for_update(), pk=pk)
+            semestrovka_yangilash(reja, tahrirlar)
+            audit_yoz(
+                AuditAmali.TAHRIRLANDI,
+                f"Semestrovka soatlari tahrirlandi: {reja}.",
+                obyekt=reja,
+                request=request,
+            )
     except ValidationError as xato:
-        messages.error(request, " ".join(xato.messages))
+        messages.error(request, xato_matni(xato))
     else:
         messages.success(request, "Semestrovka saqlandi.")
     manzil = reverse("office:reja_detail", kwargs={"pk": reja.pk})

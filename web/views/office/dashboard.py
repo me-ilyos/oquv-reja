@@ -2,6 +2,7 @@
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -9,8 +10,9 @@ from django.views.generic import TemplateView
 
 from accounts.models import Department
 from plans import dashboard, services
-from plans.models import Fan, FanVariant
-from web.mixins import OfficeAdminTalabMixin, office_admin_talab
+from plans.audit import audit_yoz
+from plans.models import AuditAmali, Fan, FanVariant
+from web.mixins import OfficeAdminTalabMixin, office_admin_talab, xato_matni
 
 
 def yilni_tanlash(sorov_yil: str | None) -> tuple[list[int], int | None]:
@@ -58,9 +60,16 @@ def variant_tanlash(request: HttpRequest, pk: int) -> HttpResponse:
     variant = get_object_or_404(FanVariant, pk=request.POST.get("variant"), fan=fan)
     xato = None
     try:
-        services.variantni_tanlash(fan, variant)
+        with transaction.atomic():
+            services.variantni_tanlash(fan, variant)
+            audit_yoz(
+                AuditAmali.TAHRIRLANDI,
+                f"Tanlov fani varianti tanlandi: {variant.nomi} ({fan.reja}).",
+                obyekt=fan,
+                request=request,
+            )
     except ValidationError as e:
-        xato = " ".join(e.messages)
+        xato = xato_matni(e)
     return _qator_javobi(request, fan, xato)
 
 
@@ -72,9 +81,17 @@ def kafedra_biriktirish(request: HttpRequest, pk: int) -> HttpResponse:
     kafedra = get_object_or_404(Department, pk=kafedra_id) if kafedra_id else None
     xato = None
     try:
-        services.kafedraga_biriktirish(variant, kafedra)
+        with transaction.atomic():
+            services.kafedraga_biriktirish(variant, kafedra)
+            kaf_matni = kafedra.nomi if kafedra else "bekor qilindi"
+            audit_yoz(
+                AuditAmali.TAHRIRLANDI,
+                f"Fan kafedraga biriktirildi: {variant.nomi} -> {kaf_matni}.",
+                obyekt=variant,
+                request=request,
+            )
     except ValidationError as e:
-        xato = " ".join(e.messages)
+        xato = xato_matni(e)
     return _qator_javobi(request, variant.fan, xato)
 
 

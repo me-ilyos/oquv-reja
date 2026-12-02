@@ -3,6 +3,7 @@
 from collections import defaultdict
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Prefetch
 from django.http import FileResponse, HttpRequest, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, render
@@ -10,11 +11,13 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from plans import dashboard, services
+from plans.audit import audit_yoz
+from plans.bildirishnoma import dastur_topshirildi_xabari
 from plans.dastur.service import dastur_egasimi, dastur_render
 from plans.dastur.topshirish import dastur_topshirish
-from plans.models import DasturTopshirish, FanVariant, SoatTuri, Yuklama
+from plans.models import AuditAmali, DasturTopshirish, FanVariant, SoatTuri, Yuklama
 from web.forms.dastur import DasturTopshirishForm
-from web.mixins import OqituvchiTalabMixin
+from web.mixins import OqituvchiTalabMixin, xato_matni
 from web.views.office.dashboard import yilni_tanlash
 
 
@@ -80,9 +83,19 @@ class MenDasturTopshirishView(OqituvchiTalabMixin, View):
         xato = None
         if form.is_valid():
             try:
-                dastur_topshirish(variant, profil, form.cleaned_data["fayl"])
+                with transaction.atomic():
+                    topshirish = dastur_topshirish(
+                        variant, profil, form.cleaned_data["fayl"]
+                    )
+                    audit_yoz(
+                        AuditAmali.TASDIQ_YUBORILDI,
+                        f"Fan dasturi topshirildi: {variant.nomi} ({profil}).",
+                        obyekt=topshirish,
+                        request=request,
+                    )
+                    dastur_topshirildi_xabari(topshirish)
             except ValidationError as e:
-                xato = " ".join(e.messages)
+                xato = xato_matni(e)
         else:
             xato = " ".join(x for xs in form.errors.values() for x in xs)
         return _dastur_javobi(request, variant, xato=xato)

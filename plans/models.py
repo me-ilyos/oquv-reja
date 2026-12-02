@@ -436,3 +436,133 @@ class DasturTopshirish(models.Model):
             f"{self.variant} / {self.urinish_raqami}-urinish / "
             f"{self.get_holat_display()}"
         )
+
+
+class KafedraTasdiqHolati(models.TextChoices):
+    QORALAMA = "QORALAMA", "Qoralama"
+    TASDIQDA = "TASDIQDA", "Tasdiqqa yuborilgan"
+    TASDIQLANGAN = "TASDIQLANGAN", "Tasdiqlangan"
+    QAYTARILGAN = "QAYTARILGAN", "Qaytarilgan"
+
+
+class KafedraYuklamaTasdiq(models.Model):
+    """Department workload approval status per academic year."""
+
+    kafedra = models.ForeignKey(
+        Department, on_delete=models.CASCADE, related_name="yuklama_tasdiqlari"
+    )
+    akademik_yil = models.PositiveSmallIntegerField(db_index=True)
+    holat = models.CharField(
+        max_length=20,
+        choices=KafedraTasdiqHolati.choices,
+        default=KafedraTasdiqHolati.QORALAMA,
+        db_index=True,
+    )
+    yuborilgan_vaqt = models.DateTimeField(null=True, blank=True)
+    tasdiqlangan_vaqt = models.DateTimeField(null=True, blank=True)
+    tasdiqlagan = models.ForeignKey(
+        Foydalanuvchi,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    izoh = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["kafedra", "akademik_yil"],
+                name="uniq_kafedra_yil_tasdiq",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["akademik_yil", "holat"]),
+        ]
+        verbose_name = "Kafedra yuklama tasdig'i"
+        verbose_name_plural = "Kafedra yuklama tasdiqlari"
+
+    def __str__(self) -> str:
+        return f"{self.kafedra.nomi} ({self.akademik_yil}) — {self.get_holat_display()}"
+
+
+class AuditAmali(models.TextChoices):
+    YARATILDI = "YARATILDI", "Yaratildi"
+    TAHRIRLANDI = "TAHRIRLANDI", "Tahrirlandi"
+    OCHIRILDI = "OCHIRILDI", "O'chirildi"
+    TASDIQ_YUBORILDI = "TASDIQ_YUBORILDI", "Tasdiqqa yuborildi"
+    TASDIQLANDI = "TASDIQLANDI", "Tasdiqlandi"
+    QAYTARILDI = "QAYTARILDI", "Qaytarildi"
+
+
+class AuditYozuvi(models.Model):
+    """Activity tracking across curriculum and workload operations."""
+
+    foydalanuvchi = models.ForeignKey(
+        Foydalanuvchi,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="audit_yozuvlari",
+    )
+    amal = models.CharField(max_length=30, choices=AuditAmali.choices, db_index=True)
+    model_nomi = models.CharField(max_length=60, db_index=True)
+    obyekt_id = models.CharField(max_length=64, blank=True)
+    tavsif = models.TextField()
+    vaqt = models.DateTimeField(default=timezone.now, db_index=True)
+    ip_manzil = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Audit yozuvi"
+        verbose_name_plural = "Audit jurnali"
+        ordering = ["-vaqt", "-pk"]
+        indexes = [
+            models.Index(fields=["-vaqt", "-id"]),
+            models.Index(fields=["model_nomi", "-vaqt"]),
+            models.Index(fields=["model_nomi", "obyekt_id"]),
+            models.Index(fields=["amal", "-vaqt", "-id"]),
+        ]
+
+    def __str__(self) -> str:
+        foyd = self.foydalanuvchi.get_full_name() if self.foydalanuvchi else "Tizim"
+        qisqa = self.tavsif[:30]
+        return f"[{self.vaqt:%d.%m %H:%M}] {foyd} — {self.get_amal_display()}: {qisqa}"
+
+
+class BildirishnomaTuri(models.TextChoices):
+    INFO = "INFO", "Ma'lumot"
+    MUVAFFAQIYAT = "MUVAFFAQIYAT", "Muvaffaqiyat"
+    OGOHLANTIRISH = "OGOHLANTIRISH", "Ogohlantirish"
+    XATO = "XATO", "Rad etildi / Qaytarildi"
+
+
+class Bildirishnoma(models.Model):
+    """Persistent in-app notification delivered to a user."""
+
+    qabul_qiluvchi = models.ForeignKey(
+        Foydalanuvchi,
+        on_delete=models.CASCADE,
+        related_name="bildirishnomalar",
+    )
+    sarlavha = models.CharField(max_length=200)
+    matn = models.TextField(blank=True)
+    havola = models.CharField(max_length=255, blank=True)
+    turi = models.CharField(
+        max_length=20,
+        choices=BildirishnomaTuri.choices,
+        default=BildirishnomaTuri.INFO,
+    )
+    oqilgan = models.BooleanField(default=False, db_index=True)
+    yaratilgan_vaqt = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        verbose_name = "Bildirishnoma"
+        verbose_name_plural = "Bildirishnomalar"
+        ordering = ["-yaratilgan_vaqt", "-pk"]
+        indexes = [
+            models.Index(fields=["qabul_qiluvchi", "oqilgan", "-yaratilgan_vaqt"]),
+            models.Index(fields=["qabul_qiluvchi", "-yaratilgan_vaqt", "-id"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.qabul_qiluvchi}: {self.sarlavha}"

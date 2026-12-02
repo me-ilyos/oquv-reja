@@ -232,3 +232,41 @@ thead .col-code, thead .col-name { background: #eef0f4; z-index: 4; }
   .table-wrap.cards td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; flex-shrink: 0; }
   .table-wrap.cards td .empty-state { text-align: center; width: 100%; }
 }
+
+/* Audit, notifications, status tags, and pagination */
+.btn-sm { padding: 5px 10px; font-size: 12px; }
+.tag-mand { background: var(--mand-soft); color: var(--mand); }
+.tag-elec { background: var(--elec-soft); color: var(--elec); }
+.tag-rad { background: var(--unassigned-soft); color: var(--unassigned); }
+.tag-draft { background: #eef0f4; color: var(--muted); }
+
+.sahifalash { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.sahifalash-info { font-size: 12.5px; color: var(--muted); }
+.sahifalash-btns { display: flex; gap: 6px; }
+
+.kafedra-status-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.kafedra-status-card.status-tasdiqlangan { border-color: var(--mand); background: var(--mand-soft); }
+.kafedra-status-card.status-tasdiqda { border-color: var(--elec); background: var(--elec-soft); }
+.kafedra-status-card.status-qaytarilgan { border-color: var(--unassigned); background: var(--unassigned-soft); }
+
+.nav-notif-wrap { position: relative; }
+.nav-notif-btn { position: relative; display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; cursor: pointer; }
+.nav-notif-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--unassigned); color: #fff; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.nav-notif-menu { position: absolute; right: 0; top: calc(100% + 6px); width: 320px; max-width: calc(100vw - 24px); background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); z-index: 50; color: var(--ink); overflow: hidden; }
+.nav-notif-head, .nav-notif-foot { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; font-weight: 600; }
+.nav-notif-foot { border-bottom: 0; border-top: 1px solid var(--line); justify-content: center; }
+.nav-notif-foot a { color: var(--ink); text-decoration: none; font-size: 12.5px; }
+.nav-notif-markall { background: none; border: 0; color: var(--sky, var(--ink)); cursor: pointer; font-size: 12px; padding: 0; }
+.nav-notif-list { max-height: 280px; overflow-y: auto; }
+.nav-notif-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 9px 12px; cursor: pointer; color: var(--ink); }
+.nav-notif-item:hover { background: #f5f6f8; }
+.nav-notif-item.unread { background: var(--accent-soft); }
+.nav-notif-title { font-size: 12.5px; font-weight: 600; }
+.nav-notif-body { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.nav-notif-time { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.nav-notif-empty { padding: 20px 12px; text-align: center; color: var(--muted); font-size: 12.5px; }
+
+.notif-row-unread td { background: #fffdf5; }
+.notif-title-unread { font-weight: 600; }
+.notif-body { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.audit-vaqt, .audit-ip { font-family: "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; }

@@ -4,12 +4,15 @@ from django.db.models import QuerySet, Sum
 from django.http import HttpRequest
 
 from plans.models import (
+    AuditYozuvi,
+    Bildirishnoma,
     DasturTopshirish,
     Fan,
     FanSemestr,
     FanTuri,
     FanVariant,
     Guruh,
+    KafedraYuklamaTasdiq,
     OquvReja,
     TalimYonalishi,
     Yuklama,
@@ -280,3 +283,36 @@ class DasturTopshirishAdmin(admin.ModelAdmin):
                 "variant__fan__reja", "oqituvchi__foydalanuvchi", "korib_chiqqan"
             )
         )
+
+
+@admin.register(KafedraYuklamaTasdiq)
+class KafedraYuklamaTasdiqAdmin(admin.ModelAdmin):
+    list_display = (
+        "kafedra",
+        "akademik_yil",
+        "holat",
+        "yuborilgan_vaqt",
+        "tasdiqlangan_vaqt",
+        "tasdiqlagan",
+    )
+    list_filter = ("akademik_yil", "holat")
+    list_select_related = ("kafedra", "tasdiqlagan")
+
+
+@admin.register(AuditYozuvi)
+class AuditYozuviAdmin(admin.ModelAdmin):
+    list_display = ("vaqt", "foydalanuvchi", "amal", "model_nomi", "obyekt_id")
+    list_filter = ("amal", "model_nomi")
+    search_fields = ("tavsif", "obyekt_id", "foydalanuvchi__telefon")
+    list_select_related = ("foydalanuvchi",)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+
+@admin.register(Bildirishnoma)
+class BildirishnomaAdmin(admin.ModelAdmin):
+    list_display = ("qabul_qiluvchi", "sarlavha", "turi", "oqilgan", "yaratilgan_vaqt")
+    list_filter = ("turi", "oqilgan")
+    search_fields = ("sarlavha", "matn", "qabul_qiluvchi__telefon")
+    list_select_related = ("qabul_qiluvchi",)

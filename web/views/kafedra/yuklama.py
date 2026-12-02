@@ -5,13 +5,15 @@ mudir can only ever touch fan-semestrs delegated to, and teachers employed
 by, their own department.
 """
 
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.views import View
 
-from accounts.models import OqituvchiProfil
+from accounts.models import Department, OqituvchiProfil
 from plans import dashboard, delegation, services
-from plans.models import FanSemestr, Yuklama
+from plans.audit import audit_yoz
+from plans.models import AuditAmali, FanSemestr, Yuklama
 from web.forms.yuklama import (
     GuruhYuklamaForm,
     KursIshiYuklamaForm,
@@ -37,6 +39,14 @@ class PanelAsosView(KafedraMudiriTalabMixin, View):
             variant__kafedra=self.kafedra,
         )
 
+    def _qulflangan_fs(self, pk: int) -> FanSemestr:
+        Department.objects.select_for_update().filter(pk=self.kafedra.pk).first()
+        return get_object_or_404(
+            FanSemestr.objects.select_for_update().select_related("variant__fan__reja"),
+            pk=pk,
+            variant__kafedra=self.kafedra,
+        )
+
     def panel_javobi(
         self,
         request: HttpRequest,
@@ -58,6 +68,9 @@ class PanelAsosView(KafedraMudiriTalabMixin, View):
                 "oqituvchilar": OqituvchiProfil.objects.filter(
                     kafedra=self.kafedra
                 ).select_related("foydalanuvchi"),
+                "qulflangan": services.kafedra_yuklama_qulflanganmi(
+                    self.kafedra, fs.akademik_yil
+                ),
                 "stat": dashboard.statlarni_hisoblash(
                     services.kafedra_taqsimoti(self.kafedra, fs.akademik_yil)
                 ),
@@ -77,12 +90,33 @@ class YuklamaYaratishView(PanelAsosView):
     shakl = ""
 
     def post(self, request: HttpRequest, pk: int) -> HttpResponse:
-        fs = self.fan_semestr(pk)
-        form = FORMALAR[self.shakl](fs, self.kafedra, request.POST)
-        if form.is_valid():
-            form.save()
-            return self.panel_javobi(request, fs, oob=True)
-        return self.panel_javobi(request, fs, xato=_xato_matni(form), oob=True)
+        with transaction.atomic():
+            fs = self._qulflangan_fs(pk)
+            if services.kafedra_yuklama_qulflanganmi(self.kafedra, fs.akademik_yil):
+                return self.panel_javobi(
+                    request,
+                    fs,
+                    xato="Yuklama tasdiqqa yuborilgan yoki tasdiqlangan — qulflangan.",
+                    oob=True,
+                )
+            form = FORMALAR[self.shakl](fs, self.kafedra, request.POST)
+            if form.is_valid():
+                yuklama = form.save()
+                matn = (
+                    f"{self.kafedra.nomi}: {fs.variant.nomi} "
+                    f"({fs.semestr}-semestr, {yuklama.get_tur_display()}) "
+                    f"yuklamasi {yuklama.oqituvchi} ga taqsimlandi "
+                    f"({yuklama.soat} soat)."
+                )
+                audit_yoz(
+                    AuditAmali.YARATILDI,
+                    matn,
+                    model_nomi="Yuklama",
+                    obyekt_id=yuklama.pk,
+                    request=request,
+                )
+                return self.panel_javobi(request, fs, oob=True)
+            return self.panel_javobi(request, fs, xato=_xato_matni(form), oob=True)
 
 
 def _xato_matni(form: YuklamaAsosForm) -> str:
@@ -95,13 +129,36 @@ def _xato_matni(form: YuklamaAsosForm) -> str:
 
 class YuklamaOchirishView(PanelAsosView):
     def post(self, request: HttpRequest, pk: int) -> HttpResponse:
-        yuklama = get_object_or_404(
-            Yuklama.objects.select_related("fan_semestr__variant__fan__reja"),
-            pk=pk,
-            fan_semestr__variant__kafedra=self.kafedra,
-        )
-        fs = yuklama.fan_semestr
-        yuklama.delete()
+        with transaction.atomic():
+            Department.objects.select_for_update().filter(pk=self.kafedra.pk).first()
+            yuklama = get_object_or_404(
+                Yuklama.objects.select_for_update().select_related(
+                    "fan_semestr__variant__fan__reja"
+                ),
+                pk=pk,
+                fan_semestr__variant__kafedra=self.kafedra,
+            )
+            fs = self._qulflangan_fs(yuklama.fan_semestr_id)
+            if services.kafedra_yuklama_qulflanganmi(self.kafedra, fs.akademik_yil):
+                return self.panel_javobi(
+                    request,
+                    fs,
+                    xato="Yuklama tasdiqqa yuborilgan yoki tasdiqlangan — qulflangan.",
+                    oob=True,
+                )
+            tavsif = (
+                f"{self.kafedra.nomi}: {fs.variant.nomi} "
+                f"({fs.semestr}-semestr, {yuklama.get_tur_display()}) "
+                f"yuklamasi ({yuklama.oqituvchi}) o'chirildi."
+            )
+            yuklama.delete()
+            audit_yoz(
+                AuditAmali.OCHIRILDI,
+                tavsif,
+                model_nomi="Yuklama",
+                obyekt_id=pk,
+                request=request,
+            )
         return self.panel_javobi(request, fs, oob=True)
 
     def delete(self, request: HttpRequest, pk: int) -> HttpResponse:

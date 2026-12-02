@@ -1,5 +1,6 @@
 from django.urls import path
 
+from web.views.office.audit import AuditListView
 from web.views.office.dashboard import (
     DashboardView,
     kafedra_biriktirish,
@@ -18,6 +19,8 @@ from web.views.office.kafedralar import (
     KafedraYangiView,
     kafedra_mudir,
     kafedra_ochirish,
+    kafedra_yuklama_qaytarish,
+    kafedra_yuklama_tasdiqlash,
 )
 from web.views.office.oqituvchilar import (
     OqituvchiListView,
@@ -46,6 +49,7 @@ urlpatterns = [
         semestrovka_saqlash,
         name="semestrovka_saqlash",
     ),
+    path("audit/", AuditListView.as_view(), name="audit_list"),
     path("dasturlar/", DasturTopshirishlarView.as_view(), name="dastur_topshirishlar"),
     path("dasturlar/<int:pk>/qabul/", dastur_qabul, name="dastur_qabul"),
     path("dasturlar/<int:pk>/rad/", dastur_rad, name="dastur_rad"),
@@ -60,6 +64,16 @@ urlpatterns = [
     ),
     path("kafedralar/<int:pk>/ochirish/", kafedra_ochirish, name="kafedra_ochirish"),
     path("kafedralar/<int:pk>/mudir/", kafedra_mudir, name="kafedra_mudir"),
+    path(
+        "kafedralar/<int:pk>/tasdiqlash/",
+        kafedra_yuklama_tasdiqlash,
+        name="kafedra_tasdiqlash",
+    ),
+    path(
+        "kafedralar/<int:pk>/qaytarish/",
+        kafedra_yuklama_qaytarish,
+        name="kafedra_qaytarish",
+    ),
     path("oqituvchilar/", OqituvchiListView.as_view(), name="oqituvchi_list"),
     path("oqituvchilar/yangi/", OqituvchiYangiView.as_view(), name="oqituvchi_yangi"),
     path(

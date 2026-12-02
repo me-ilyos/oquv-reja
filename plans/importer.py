@@ -18,6 +18,7 @@ from plans.models import (
     TalimYonalishi,
     Yuklama,
 )
+from plans.services import reja_qulflanganmi
 from plans.split import split_breakdown
 
 
@@ -115,6 +116,24 @@ def import_reja(parsed: ParsedReja, *, replace: bool = False) -> ImportNatija:
     )
 
 
+def _qayta_importni_tekshir(reja: OquvReja, replace: bool) -> None:
+    if not replace:
+        raise ImportXato(
+            f"{reja} allaqachon import qilingan; --replace bilan qayta yuklang"
+        )
+    if reja_qulflanganmi(reja):
+        raise ImportXato(
+            f"{reja} bo'yicha kafedra yuklamasi qulflangan; "
+            "avval tasdiqni qaytarib oling"
+        )
+    yuklamalar = Yuklama.objects.filter(fan_semestr__variant__fan__reja=reja).count()
+    if yuklamalar:
+        raise ImportXato(
+            f"{reja} bo'yicha {yuklamalar} ta yuklama taqsimlangan; "
+            "avval yuklamalarni o'chiring"
+        )
+
+
 def _rejani_tayyorlash(
     parsed: ParsedReja,
     yonalish: TalimYonalishi,
@@ -140,16 +159,7 @@ def _rejani_tayyorlash(
     )
     if yaratildi:
         return reja, True, None
-    if not replace:
-        raise ImportXato(
-            f"{reja} allaqachon import qilingan; --replace bilan qayta yuklang"
-        )
-    yuklamalar = Yuklama.objects.filter(fan_semestr__variant__fan__reja=reja).count()
-    if yuklamalar:
-        raise ImportXato(
-            f"{reja} bo'yicha {yuklamalar} ta yuklama taqsimlangan; "
-            "avval yuklamalarni o'chiring"
-        )
+    _qayta_importni_tekshir(reja, replace)
     holat = _manual_holatni_saqlash(reja)
     reja.fanlar.all().delete()
     for maydon, qiymat in yangilanadigan.items():

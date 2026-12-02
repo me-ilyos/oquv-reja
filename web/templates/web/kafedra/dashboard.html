@@ -17,6 +17,31 @@
     {% endif %}
   </div>
 </div>
+<div class="card kafedra-status-card {% if tasdiq.holat == 'TASDIQLANGAN' %}status-tasdiqlangan{% elif tasdiq.holat == 'TASDIQDA' %}status-tasdiqda{% elif tasdiq.holat == 'QAYTARILGAN' %}status-qaytarilgan{% endif %}">
+  <div>
+    <strong>Yuklama holati:</strong>
+    {% if tasdiq.holat == "TASDIQLANGAN" %}
+      <span class="tag tag-mand">TASDIQLANGAN</span>
+      <span class="credits">· {{ tasdiq.tasdiqlangan_vaqt|date:"d.m.Y H:i" }} da tasdiqlandi · Qulflangan</span>
+    {% elif tasdiq.holat == "TASDIQDA" %}
+      <span class="tag tag-elec">TASDIQQA YUBORILGAN</span>
+      <span class="credits">· O'quv bo'limi ko'rib chiqmoqda · Qulflangan</span>
+    {% elif tasdiq.holat == "QAYTARILGAN" %}
+      <span class="tag tag-rad">QAYTARILGAN</span>
+      <span class="credits">· Sabab: {{ tasdiq.izoh|default:"Xatoliklarni to'g'irlab qayta yuboring." }}</span>
+    {% else %}
+      <span class="tag tag-draft">QORALAMA</span>
+      <span class="credits">· Taqsimot tugagach, tasdiqqa yuboring.</span>
+    {% endif %}
+  </div>
+  {% if not qulflangan %}
+  <form method="post" action="{% url 'kafedra:tasdiqqa_yuborish' %}" style="margin:0;">
+    {% csrf_token %}
+    <input type="hidden" name="yil" value="{{ yil }}">
+    <button type="submit" class="btn btn-primary btn-sm">Tasdiqqa yuborish</button>
+  </form>
+  {% endif %}
+</div>
 {% include "web/kafedra/_statlar.html" %}
 <div class="legend">
   <span><span class="dot" style="background:var(--mand);"></span>To'liq taqsimlangan</span>

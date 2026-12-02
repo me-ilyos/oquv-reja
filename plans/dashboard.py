@@ -12,7 +12,15 @@ from django.db.models import Count, Sum
 from django.utils import timezone
 
 from accounts.models import Department, OqituvchiProfil
-from plans.models import Fan, FanSemestr, FanVariant, Guruh, OquvReja, Yuklama
+from plans.models import (
+    Fan,
+    FanSemestr,
+    FanVariant,
+    Guruh,
+    KafedraYuklamaTasdiq,
+    OquvReja,
+    Yuklama,
+)
 from plans.services import (
     TalabSatri,
     fan_semestr_talabi,
@@ -43,6 +51,22 @@ def tanlanadigan_yillar() -> list[int]:
         .distinct()
     )
     return sorted(y for y in yillar if y >= joriy)
+
+
+def yilni_tanlash(sorov_yil: str | None) -> tuple[list[int], int | None]:
+    """Validate the requested year against the offered (non-past) list."""
+    yillar = tanlanadigan_yillar()
+    if not yillar:
+        return [], None
+    if (
+        sorov_yil
+        and sorov_yil.isascii()
+        and sorov_yil.isdigit()
+        and int(sorov_yil) in yillar
+    ):
+        return yillar, int(sorov_yil)
+    joriy = joriy_akademik_yil()
+    return yillar, joriy if joriy in yillar else yillar[0]
 
 
 @dataclass(frozen=True)
@@ -323,6 +347,7 @@ class KafedraQamrov:
     biriktirilgan_soat: int
     taqsimlangan_soat: int
     oqituvchilar_soni: int
+    tasdiq: KafedraYuklamaTasdiq | None = None
 
 
 def kafedra_qamrovi(akademik_yil: int) -> list[KafedraQamrov]:
@@ -338,12 +363,17 @@ def kafedra_qamrovi(akademik_yil: int) -> list[KafedraQamrov]:
     kafedralar = Department.objects.annotate(
         oqituvchilar_soni=Count("oqituvchilar")
     ).order_by("nomi")
+    tasdiqlar = {
+        t.kafedra_id: t
+        for t in KafedraYuklamaTasdiq.objects.filter(akademik_yil=akademik_yil)
+    }
     return [
         KafedraQamrov(
             kafedra=kafedra,
             biriktirilgan_soat=biriktirilgan.get(kafedra.pk, 0),
             taqsimlangan_soat=taqsimlangan.get(kafedra.pk, 0),
             oqituvchilar_soni=kafedra.oqituvchilar_soni,
+            tasdiq=tasdiqlar.get(kafedra.pk),
         )
         for kafedra in kafedralar
     ]
