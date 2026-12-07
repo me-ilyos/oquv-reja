@@ -393,6 +393,27 @@ class DasturSoatUstunlariTest(TestCase):
         self.assertEqual(vmerge(3).get(qn("w:val")), "restart")
         self.assertIsNone(vmerge(4).get(qn("w:val")))
 
+    def test_faqat_seminarli_fan_ustunlari_saqlanadi(self) -> None:
+        self.variant.maruza_soat = 0
+        self.variant.amaliyot_soat = 0
+        self.variant.laboratoriya_soat = 0
+        self.variant.seminar_soat = 30
+        self.variant.auditoriya_soat = 30
+        self.variant.save(
+            update_fields=[
+                "maruza_soat",
+                "amaliyot_soat",
+                "laboratoriya_soat",
+                "seminar_soat",
+                "auditoriya_soat",
+            ]
+        )
+        jadval = self._jadval1(self.variant)
+        matn = self._jadval_matni(jadval)
+        self.assertIn("Seminar", matn)
+        self.assertIn("Seminar (S)", matn)
+        self.assertEqual(sum(self._grid_kengliklari(jadval)), 9961)
+
 
 class DasturFormatlashTest(TestCase):
     """Uses the raw template (plans.dastur.service.SABLON_YOLI), not a
