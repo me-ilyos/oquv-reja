@@ -165,6 +165,7 @@ class ImportRejaTest(TestCase):
 
     def test_klassifikatorda_yoq_yonalish_rad_etiladi(self) -> None:
         parsed = make_parsed()
+        TalimYonalishi.objects.filter(kodi=parsed.yonalish_kodi).delete()
         self.assertFalse(
             TalimYonalishi.objects.filter(kodi=parsed.yonalish_kodi).exists()
         )
